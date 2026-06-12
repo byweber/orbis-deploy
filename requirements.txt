@@ -1,0 +1,6 @@
+rich>=14.0.0
+pandas>=2.3.0
+openpyxl>=3.1.5
+ping3>=4.0.8
+pypsrp>=0.8.1
+pysmb>=1.2.10
