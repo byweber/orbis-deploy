@@ -1,92 +1,227 @@
 import os
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
-from config import *
+from config import (
+    PROJETO,
+    VERSAO,
+    DOMINIO,
+    MAX_THREADS,
+    ARQUIVO_COMPUTADORES,
+    PASTA_ATALHOS,
+    EXTENSOES_ATALHOS
+)
 from lib.rede import ping
-from lib.smb import executar_smb
-from lib.relatorio import gerar_csv
+from lib.smb import copiar_arquivo
 from lib.credenciais import obter_credenciais
-
-USUARIO, SENHA = obter_credenciais()
-
-arquivos = [
-    arquivo
-    for arquivo in os.listdir(PASTA_ATALHOS)
-    if arquivo.lower().endswith(
-        (".url", ".lnk")
-    )
-]
+from lib.auditoria import Auditoria
 
 
-def copiar(computador):
+def deploy_para_computador(
+    computador: str,
+    arquivos: list[str],
+    usuario: str,
+    senha: str,
+    auditor: Auditoria
+) -> dict:
+    """
+    Realiza a cópia de atalhos e arquivos configurados para uma máquina.
+    Retorna o dicionário de status padrão do projeto.
+    """
+    computador = computador.strip()
 
     if not ping(computador):
-        return [computador, "OFFLINE"]
-
-    try:
-
-        for arquivo in arquivos:
-
-            resultado = executar_smb(
+        auditor.registrar_acao(
+            computador,
+            acao="PING",
+            resultado="OFFLINE",
+            mensagem="Estação inalcançável via ping"
+        )
+        for arq in arquivos:
+            auditor.adicionar_detalhe(
                 computador,
-                f'cd "Users\\Public\\Desktop"; put "{PASTA_ATALHOS}/{arquivo}" "{arquivo}"',
-                USUARIO,
-                SENHA,
-                DOMINIO
+                objeto=arq,
+                tipo="ATALHO",
+                resultado="OFFLINE"
+            )
+        auditor.adicionar_resumo(
+            computador,
+            status="OFFLINE",
+            itens_removidos=0,
+            itens_nao_encontrados=0
+        )
+        return {
+            "computador": computador,
+            "status": "OFFLINE",
+            "mensagem": "Estação offline ou inalcançável"
+        }
+
+    auditor.registrar_acao(
+        computador,
+        acao="PING",
+        resultado="OK",
+        mensagem="Estação respondeu ao ping"
+    )
+
+    erros = []
+    itens_implantados = 0
+
+    for arq in arquivos:
+        caminho_local = PASTA_ATALHOS / arq
+        caminho_remoto = f"Users/Public/Desktop/{arq}"
+
+        try:
+            sucesso = copiar_arquivo(
+                computador=computador,
+                caminho_local=str(caminho_local),
+                caminho_remoto=caminho_remoto,
+                usuario=usuario,
+                senha=senha,
+                dominio=DOMINIO
             )
 
-            if resultado.returncode != 0:
-                return [computador, "ERRO"]
+            if sucesso:
+                itens_implantados += 1
+                auditor.registrar_acao(
+                    computador,
+                    acao="COPIAR_ATALHO",
+                    resultado="OK",
+                    mensagem=f"{arq} implantado com sucesso"
+                )
+                auditor.adicionar_detalhe(
+                    computador,
+                    objeto=arq,
+                    tipo="ATALHO",
+                    resultado="IMPLANTADO"
+                )
+            else:
+                raise Exception("Falha desconhecida no envio do arquivo")
+        except Exception as e:
+            msg_erro = str(e).strip()
+            erros.append(f"{arq}: {msg_erro}")
+            auditor.registrar_acao(
+                computador,
+                acao="COPIAR_ATALHO",
+                resultado="ERRO",
+                mensagem=f"Falha ao implantar {arq}: {msg_erro}"
+            )
+            auditor.adicionar_detalhe(
+                computador,
+                objeto=arq,
+                tipo="ATALHO",
+                resultado=f"FALHA: {msg_erro}"
+            )
 
-        return [computador, "OK"]
+    if erros:
+        status_final = "ERRO"
+        mensagem_final = f"Erros durante o deploy: {'; '.join(erros)}"
+    else:
+        status_final = "OK"
+        mensagem_final = f"Deploy concluído com sucesso ({itens_implantados} atalhos)"
 
-    except Exception as erro:
-        return [computador, str(erro)]
+    auditor.adicionar_resumo(
+        computador,
+        status=status_final,
+        itens_removidos=0,
+        itens_nao_encontrados=0
+    )
+
+    return {
+        "computador": computador,
+        "status": status_final,
+        "mensagem": mensagem_final
+    }
 
 
 def main():
+    print(f"=== {PROJETO} v{VERSAO} - DEPLOY DE ATALHOS ===")
 
-    with open(
-        ARQUIVO_COMPUTADORES
-    ) as f:
+    if not PASTA_ATALHOS.exists():
+        print(f"Erro: Pasta de atalhos '{PASTA_ATALHOS}' não encontrada!")
+        sys.exit(1)
 
+    arquivos = [
+        arq for arq in os.listdir(PASTA_ATALHOS)
+        if arq.lower().endswith(EXTENSOES_ATALHOS)
+    ]
+
+    if not arquivos:
+        print("Nenhum arquivo (.url ou .lnk) encontrado na pasta de atalhos para implantar!")
+        sys.exit(0)
+
+    print(f"Atalhos a implantar: {arquivos}")
+
+    computadores_path = Path(ARQUIVO_COMPUTADORES)
+    if not computadores_path.exists():
+        print(f"Erro: Arquivo '{ARQUIVO_COMPUTADORES}' não encontrado!")
+        sys.exit(1)
+
+    with open(computadores_path, "r", encoding="utf-8") as f:
         computadores = [
             linha.strip()
             for linha in f
-            if linha.strip()
+            if linha.strip() and not linha.strip().startswith("#")
         ]
+
+    if not computadores:
+        print("Nenhum computador encontrado na lista para deploy!")
+        sys.exit(0)
+
+    print(f"Carregados {len(computadores)} computadores para deploy.")
+
+    usuario, senha = obter_credenciais()
+
+    auditor = Auditoria(nome_processo="deploy_atalhos")
+    print(f"Log de execução sendo salvo em: {auditor.arquivo_log}")
 
     resultados = []
 
-    with ThreadPoolExecutor(
-        max_workers=MAX_THREADS
-    ) as executor:
-
-        tarefas = [
+    with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
+        tarefas = {
             executor.submit(
-                copiar,
-                pc
-            )
+                deploy_para_computador,
+                pc,
+                arquivos,
+                usuario,
+                senha,
+                auditor
+            ): pc
             for pc in computadores
-        ]
+        }
 
         for tarefa in as_completed(tarefas):
+            pc = tarefas[tarefa]
+            try:
+                res = tarefa.result()
+                resultados.append(res)
+            except Exception as e:
+                msg_erro = f"Exceção não tratada na thread: {e}"
+                auditor.registrar_acao(
+                    pc,
+                    acao="DEPLOY_GERAL",
+                    resultado="ERRO",
+                    mensagem=msg_erro
+                )
+                auditor.adicionar_resumo(
+                    pc,
+                    status="ERRO",
+                    itens_removidos=0,
+                    itens_nao_encontrados=0
+                )
+                resultados.append({
+                    "computador": pc,
+                    "status": "ERRO",
+                    "mensagem": msg_erro
+                })
 
-            retorno = tarefa.result()
-
-            print(retorno)
-
-            resultados.append(retorno)
-
-    gerar_csv(
-        resultados,
-        nome,
-        cabecalho
-    )
-
-    print(
-        f"Relatório: {arquivo}"
-    )
+    arq_resumo, arq_detalhado = auditor.salvar_relatorios()
+clear
+    print("\n=== DEPLOY DE ATALHOS CONCLUÍDO ===")
+    print(f"Total de computadores processados: {len(resultados)}")
+    print(f"Relatório Resumo: {arq_resumo}")
+    print(f"Relatório Detalhado: {arq_detalhado}")
+    print(f"Log detalhado em: {auditor.arquivo_log}")
 
 
 if __name__ == "__main__":

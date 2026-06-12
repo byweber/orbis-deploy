@@ -1,222 +1,298 @@
+import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
+from pathlib import Path
 
-from config import *
+from config import (
+    PROJETO,
+    VERSAO,
+    DOMINIO,
+    MAX_THREADS,
+    ARQUIVO_COMPUTADORES,
+    ARQUIVOS_LIMPEZA,
+    PASTAS_LIMPEZA
+)
 from lib.rede import ping
-from lib.smb import executar_smb, existe_arquivo
-from lib.relatorio import gerar_csv
-from lib.auditoria import salvar_detalhado
+from lib.smb import existe, remover_arquivo, remover_diretorio_recursivo, limpar_temporarios_usuarios
+from lib.credenciais import obter_credenciais
+from lib.auditoria import Auditoria
 
 
-ARQUIVOS = [
-    "Users/Public/Desktop/SoulMV PEP.lnk",
-    "Users/Public/Desktop/SoulMV.lnk",
-    "Users/Public/Desktop/SPX Imagem.url",
-    "Users/Public/Desktop/CIENTIFICA LAB.url",
-    "Users/Public/Desktop/FORMULARIO LIMPEZA.url",
-    "Users/Public/Desktop/SOLICITACAO DE TRANSPORTE.lnk",
-    "Users/Public/Desktop/MV Soul TREINAMENTO.lnk",
-    "Users/Public/Desktop/SoulMV PEP - TREINAMENTO.lnk",
-    "Users/Public/Desktop/SoulMV SACR - TREINAMENTO.lnk",
-    "Users/Public/Desktop/REDE.bat",
-    "Users/Public/Desktop/exemplo.bat",
-    "Users/Public/Desktop/Spark.lnk",
-    "Users/Public/Desktop/NOTIFICACAO DE EVENTOS ADVERSOS.lnk",
-    "Users/Public/Desktop/FORMULARIOS VIRADA DO SISTEMA.lnk",
-    "Users/Public/Desktop/MODELO_AIH.pdf",
-    "Windows/System32/INSTALACAO IMPRESSORAS.lnk"
-]
-
-PASTAS = [
-    "weasis-portable",
-    "Users/Public/Desktop/MV2000",
-    "BMA",
-    "instalacao_mv2000",
-    "JAMS Informatica",
-    "orant",
-    "Recursos",
-    "UTIL"
-]
-
-DETALHADO = []
-
-
-def limpar(computador):
-
+def limpar_computador(
+    computador: str,
+    usuario: str,
+    senha: str,
+    auditor: Auditoria
+) -> dict:
+    """
+    Executa o procedimento de limpeza de arquivos obsoletos e pastas em uma estação.
+    Retorna o dicionário de status padrão do projeto.
+    """
     computador = computador.strip()
 
     if not ping(computador):
-
-        return (
-            [computador, "OFFLINE", 0, 0, 0, 0],
-            []
+        auditor.registrar_acao(
+            computador,
+            acao="PING",
+            resultado="OFFLINE",
+            mensagem="Estação inalcançável via ping"
         )
-
-    removidos = 0
-    nao_encontrados = 0
-
-    pastas_removidas = 0
-    pastas_nao_encontradas = 0
-
-    detalhes = []
-
-    try:
-
-        for arquivo in ARQUIVOS:
-
-            existe = existe_arquivo(
+        for arq in ARQUIVOS_LIMPEZA:
+            auditor.adicionar_detalhe(
                 computador,
-                arquivo,
-                USUARIO,
-                SENHA,
-                DOMINIO
+                objeto=arq,
+                tipo="ARQUIVO",
+                resultado="OFFLINE"
             )
+        for pasta in PASTAS_LIMPEZA:
+            auditor.adicionar_detalhe(
+                computador,
+                objeto=pasta,
+                tipo="PASTA",
+                resultado="OFFLINE"
+            )
+        auditor.adicionar_resumo(
+            computador,
+            status="OFFLINE",
+            itens_removidos=0,
+            itens_nao_encontrados=0
+        )
+        return {
+            "computador": computador,
+            "status": "OFFLINE",
+            "mensagem": "Estação offline ou inalcançável"
+        }
 
-            if existe:
+    auditor.registrar_acao(
+        computador,
+        acao="PING",
+        resultado="OK",
+        mensagem="Estação respondeu ao ping"
+    )
 
-                executar_smb(
+    itens_removidos = 0
+    itens_nao_encontrados = 0
+    erros = []
+
+    # Limpeza de Arquivos
+    for arq in ARQUIVOS_LIMPEZA:
+        try:
+            if existe(computador, arq, usuario, senha, DOMINIO):
+                sucesso = remover_arquivo(computador, arq, usuario, senha, DOMINIO)
+                if sucesso:
+                    itens_removidos += 1
+                    auditor.registrar_acao(
+                        computador,
+                        acao="REMOVER_ARQUIVO",
+                        resultado="OK",
+                        mensagem=f"Arquivo '{arq}' removido com sucesso"
+                    )
+                    auditor.adicionar_detalhe(
+                        computador,
+                        objeto=arq,
+                        tipo="ARQUIVO",
+                        resultado="REMOVIDO"
+                    )
+                else:
+                    raise Exception("Falha na exclusão do arquivo")
+            else:
+                itens_nao_encontrados += 1
+                auditor.registrar_acao(
                     computador,
-                    f'del "{arquivo}"',
-                    USUARIO,
-                    SENHA,
-                    DOMINIO
+                    acao="VERIFICAR_ARQUIVO",
+                    resultado="OK",
+                    mensagem=f"Arquivo '{arq}' não existe"
                 )
-
-                removidos += 1
-
-                detalhes.append([
+                auditor.adicionar_detalhe(
                     computador,
-                    arquivo,
-                    "ARQUIVO",
-                    "REMOVIDO"
-                ])
-
-            else:
-
-                nao_encontrados += 1
-
-                detalhes.append([
-                    computador,
-                    arquivo,
-                    "ARQUIVO",
-                    "NAO_EXISTE"
-                ])
-
-        for pasta in PASTAS:
-
-            existe = existe_arquivo(
+                    objeto=arq,
+                    tipo="ARQUIVO",
+                    resultado="NAO_ENCONTRADO"
+                )
+        except Exception as e:
+            msg_erro = str(e).strip()
+            erros.append(f"Arquivo {arq}: {msg_erro}")
+            auditor.registrar_acao(
                 computador,
-                pasta,
-                USUARIO,
-                SENHA,
-                DOMINIO
+                acao="REMOVER_ARQUIVO",
+                resultado="ERRO",
+                mensagem=f"Falha ao remover arquivo '{arq}': {msg_erro}"
+            )
+            auditor.adicionar_detalhe(
+                computador,
+                objeto=arq,
+                tipo="ARQUIVO",
+                resultado=f"FALHA: {msg_erro}"
             )
 
-            if existe:
-
-                pastas_removidas += 1
-
-                detalhes.append([
-                    computador,
-                    pasta,
-                    "PASTA",
-                    "ENCONTRADA"
-                ])
-
+    # Limpeza de Pastas
+    for pasta in PASTAS_LIMPEZA:
+        try:
+            if existe(computador, pasta, usuario, senha, DOMINIO):
+                sucesso = remover_diretorio_recursivo(computador, pasta, usuario, senha, DOMINIO)
+                if sucesso:
+                    itens_removidos += 1
+                    auditor.registrar_acao(
+                        computador,
+                        acao="REMOVER_PASTA",
+                        resultado="OK",
+                        mensagem=f"Pasta '{pasta}' removida com sucesso"
+                    )
+                    auditor.adicionar_detalhe(
+                        computador,
+                        objeto=pasta,
+                        tipo="PASTA",
+                        resultado="REMOVIDA"
+                    )
+                else:
+                    raise Exception("Falha na remoção da pasta")
             else:
-
-                pastas_nao_encontradas += 1
-
-                detalhes.append([
+                itens_nao_encontrados += 1
+                auditor.registrar_acao(
                     computador,
-                    pasta,
-                    "PASTA",
-                    "NAO_EXISTE"
-                ])
-
-        return (
-            [
+                    acao="VERIFICAR_PASTA",
+                    resultado="OK",
+                    mensagem=f"Pasta '{pasta}' não existe"
+                )
+                auditor.adicionar_detalhe(
+                    computador,
+                    objeto=pasta,
+                    tipo="PASTA",
+                    resultado="NAO_ENCONTRADA"
+                )
+        except Exception as e:
+            msg_erro = str(e).strip()
+            erros.append(f"Pasta {pasta}: {msg_erro}")
+            auditor.registrar_acao(
                 computador,
-                "OK",
-                removidos,
-                nao_encontrados,
-                pastas_removidas,
-                pastas_nao_encontradas
-            ],
-            detalhes
+                acao="REMOVER_PASTA",
+                resultado="ERRO",
+                mensagem=f"Falha ao remover pasta '{pasta}': {msg_erro}"
+            )
+            auditor.adicionar_detalhe(
+                computador,
+                objeto=pasta,
+                tipo="PASTA",
+                resultado=f"FALHA: {msg_erro}"
+            )
+
+    # Limpeza de pastas temporárias de perfis de usuários
+    try:
+        removidos_temp, erros_temp = limpar_temporarios_usuarios(computador, usuario, senha, DOMINIO)
+        itens_removidos += removidos_temp
+        if removidos_temp > 0:
+            auditor.registrar_acao(
+                computador,
+                acao="LIMPAR_TEMPORARIOS",
+                resultado="OK",
+                mensagem=f"Limpos {removidos_temp} arquivos temporários de perfis de usuários (erros/bloqueados: {erros_temp})"
+            )
+            auditor.adicionar_detalhe(
+                computador,
+                objeto="Perfis de Usuários (Temp)",
+                tipo="TEMPORARIOS",
+                resultado=f"LIMPO ({removidos_temp} itens removidos)"
+            )
+    except Exception as e:
+        auditor.registrar_acao(
+            computador,
+            acao="LIMPAR_TEMPORARIOS",
+            resultado="AVISO",
+            mensagem=f"Não foi possível limpar os temporários dos usuários: {e}"
         )
 
-    except Exception as erro:
+    if erros:
+        status_final = "ERRO"
+        mensagem_final = f"Erros durante a limpeza: {'; '.join(erros)}"
+    else:
+        status_final = "OK"
+        mensagem_final = f"Limpeza concluída ({itens_removidos} removidos, {itens_nao_encontrados} não encontrados)"
 
-        return (
-            [
-                computador,
-                f"ERRO: {erro}",
-                0,
-                0,
-                0,
-                0
-            ],
-            []
-        )
+    auditor.adicionar_resumo(
+        computador,
+        status=status_final,
+        itens_removidos=itens_removidos,
+        itens_nao_encontrados=itens_nao_encontrados
+    )
+
+    return {
+        "computador": computador,
+        "status": status_final,
+        "mensagem": mensagem_final
+    }
 
 
 def main():
+    print(f"=== {PROJETO} v{VERSAO} - LIMPEZA DE ESTAÇÕES ===")
 
-    with open(
-        ARQUIVO_COMPUTADORES,
-        encoding="utf-8"
-    ) as f:
+    computadores_path = Path(ARQUIVO_COMPUTADORES)
+    if not computadores_path.exists():
+        print(f"Erro: Arquivo '{ARQUIVO_COMPUTADORES}' não encontrado!")
+        sys.exit(1)
 
+    with open(computadores_path, "r", encoding="utf-8") as f:
         computadores = [
             linha.strip()
             for linha in f
-            if linha.strip()
+            if linha.strip() and not linha.strip().startswith("#")
         ]
 
-    resumo = []
-    detalhado = []
+    if not computadores:
+        print("Nenhum computador encontrado na lista para limpeza!")
+        sys.exit(0)
 
-    with ThreadPoolExecutor(
-        max_workers=MAX_THREADS
-    ) as executor:
+    print(f"Carregados {len(computadores)} computadores para limpeza.")
 
-        tarefas = [
+    usuario, senha = obter_credenciais()
+
+    auditor = Auditoria(nome_processo="limpeza")
+    print(f"Log de execução sendo salvo em: {auditor.arquivo_log}")
+
+    resultados = []
+
+    with ThreadPoolExecutor(max_workers=MAX_THREADS) as executor:
+        tarefas = {
             executor.submit(
-                limpar,
-                pc
-            )
+                limpar_computador,
+                pc,
+                usuario,
+                senha,
+                auditor
+            ): pc
             for pc in computadores
-        ]
-
-        contador = 0
+        }
 
         for tarefa in as_completed(tarefas):
+            pc = tarefas[tarefa]
+            try:
+                res = tarefa.result()
+                resultados.append(res)
+            except Exception as e:
+                msg_erro = f"Exceção não tratada na thread: {e}"
+                auditor.registrar_acao(
+                    pc,
+                    acao="LIMPEZA_GERAL",
+                    resultado="ERRO",
+                    mensagem=msg_erro
+                )
+                auditor.adicionar_resumo(
+                    pc,
+                    status="ERRO",
+                    itens_removidos=0,
+                    itens_nao_encontrados=0
+                )
+                resultados.append({
+                    "computador": pc,
+                    "status": "ERRO",
+                    "mensagem": msg_erro
+                })
 
-            r, d = tarefa.result()
+    arq_resumo, arq_detalhado = auditor.salvar_relatorios()
 
-            contador += 1
-
-            print(
-                f"[{contador}/{len(computadores)}] "
-                f"{r[0]} "
-                f"{r[1]}"
-            )
-
-            resumo.append(r)
-            detalhado.extend(d)
-
-    arquivo_resumo = gerar_csv(
-        resumo,
-        "limpeza_resumo"
-    )
-
-    arquivo_detalhado = salvar_detalhado(
-        detalhado
-    )
-
-    print()
-    print("Resumo:", arquivo_resumo)
-    print("Detalhado:", arquivo_detalhado)
+    print("\n=== LIMPEZA DE ESTAÇÕES CONCLUÍDA ===")
+    print(f"Total de computadores processados: {len(resultados)}")
+    print(f"Relatório Resumo: {arq_resumo}")
+    print(f"Relatório Detalhado: {arq_detalhado}")
+    print(f"Log detalhado em: {auditor.arquivo_log}")
 
 
 if __name__ == "__main__":

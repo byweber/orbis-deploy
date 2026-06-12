@@ -50,42 +50,27 @@ for pasta in [
     )
 
 # ============================================================
-# LIMPEZA
+# LIMPEZA (Carregamento Dinâmico de Arquivos de Configuração)
 # ============================================================
 
-ARQUIVOS_LIMPEZA = [
+def _carregar_lista_limpeza(caminho_arquivo: Path) -> list:
+    """
+    Carrega itens de um arquivo de configuração de texto,
+    ignorando comentários e linhas vazias.
+    """
+    if not caminho_arquivo.exists():
+        caminho_arquivo.write_text("# Adicione um caminho por linha\n", encoding="utf-8")
+        return []
+    with open(caminho_arquivo, "r", encoding="utf-8") as f:
+        return [
+            linha.strip()
+            for linha in f
+            if linha.strip() and not linha.strip().startswith("#")
+        ]
 
-    "Users/Public/Desktop/SoulMV PEP.lnk",
-    "Users/Public/Desktop/SoulMV.lnk",
-    "Users/Public/Desktop/SPX Imagem.url",
-    "Users/Public/Desktop/CIENTIFICA LAB.url",
-    "Users/Public/Desktop/FORMULARIO LIMPEZA.url",
-    "Users/Public/Desktop/SOLICITACAO DE TRANSPORTE.lnk",
-    "Users/Public/Desktop/MV Soul TREINAMENTO.lnk",
-    "Users/Public/Desktop/SoulMV PEP - TREINAMENTO.lnk",
-    "Users/Public/Desktop/SoulMV SACR - TREINAMENTO.lnk",
-    "Users/Public/Desktop/REDE.bat",
-    "Users/Public/Desktop/exemplo.bat",
-    "Users/Public/Desktop/Spark.lnk",
-    "Users/Public/Desktop/NOTIFICACAO DE EVENTOS ADVERSOS.lnk",
-    "Users/Public/Desktop/FORMULARIOS VIRADA DO SISTEMA.lnk",
-    "Users/Public/Desktop/MODELO_AIH.pdf",
-    "Windows/System32/INSTALACAO IMPRESSORAS.lnk"
 
-]
-
-PASTAS_LIMPEZA = [
-
-    "weasis-portable",
-    "Users/Public/Desktop/MV2000",
-    "BMA",
-    "instalacao_mv2000",
-    "JAMS Informatica",
-    "orant",
-    "Recursos",
-    "UTIL"
-
-]
+ARQUIVOS_LIMPEZA = _carregar_lista_limpeza(BASE_DIR / "arquivos_limpeza.txt")
+PASTAS_LIMPEZA = _carregar_lista_limpeza(BASE_DIR / "pastas_limpeza.txt")
 
 # ============================================================
 # DEPLOY

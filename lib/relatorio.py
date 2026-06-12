@@ -1,17 +1,32 @@
 import csv
 from datetime import datetime
+from pathlib import Path
 from config import PASTA_RELATORIOS
 
 
-def gerar_csv(
-    resultados,
-    nome,
-    cabecalho
-):
+def gerar_relatorio_csv(
+    registros: list,
+    tipo_relatorio: str,
+    nome_processo: str,
+    timestamp: str,
+    cabecalho: list
+) -> Path:
+    """
+    Gera um relatório CSV na pasta de relatórios.
 
+    Args:
+        registros (list): Lista de linhas do CSV.
+        tipo_relatorio (str): Tipo ("resumo" ou "detalhado").
+        nome_processo (str): Nome do script ("deploy_atalhos", "limpeza", "inventario").
+        timestamp (str): Timestamp do início do processo.
+        cabecalho (list): Lista com cabeçalho das colunas.
+
+    Returns:
+        Path: O caminho para o arquivo gerado.
+    """
     arquivo = (
         PASTA_RELATORIOS /
-        f"{nome}_{datetime.now().strftime('%Y%m%d_%H%M%S')}.csv"
+        f"{nome_processo}_{tipo_relatorio}_{timestamp}.csv"
     )
 
     with open(
@@ -27,9 +42,6 @@ def gerar_csv(
         )
 
         writer.writerow(cabecalho)
-
-        writer.writerows(
-            resultados
-        )
+        writer.writerows(registros)
 
     return arquivo
