@@ -35,16 +35,17 @@ orbis-deploy/
 
 ---
 
-## 2. Configurações Globais (`config.py`)
+## 2. Configurações Globais e Listas Dinâmicas (`config.py`)
 
-As definições operacionais estão concentradas no arquivo `config.py`:
+As definições operacionais estão concentradas no arquivo `config.py` e em dois arquivos de texto dedicados na raiz:
 * `MAX_THREADS = 50`: Controla o nível de concorrência para processamento das 600+ estações simultaneamente.
 * `TIMEOUT_PING = 1`: Tempo máximo de espera para o teste rápido de conectividade ICMP.
-* `ARQUIVOS_LIMPEZA` e `PASTAS_LIMPEZA`: Listas que determinam quais atalhos, instaladores obsoletos (ex. `MV2000`) e pastas temporárias serão sanitizados do disco das estações.
+* `arquivos_limpeza.txt`: Lista de atalhos e arquivos a serem excluídos do Desktop Público ou subpastas das estações.
+* `pastas_limpeza.txt`: Lista de diretórios a serem removidos recursivamente das estações (ex: `weasis-portable`, `BMA`, `Recursos`, etc.).
 
 ---
 
-## 3. Segurança de Credenciais
+## 3. Segurança de Credenciais e Proteção Contra Bloqueio (AD Lockout)
 
 Conforme diretrizes hospitalares de segurança, **nunca há hardcode de credenciais** no código ou exposição em logs.
 As credenciais de domínio podem ser fornecidas de duas maneiras:
@@ -59,6 +60,10 @@ As credenciais de domínio podem ser fornecidas de duas maneiras:
    ORBIS_PASSWORD=sua_senha_segura
    ```
    *Nota: Garanta que o arquivo `.env` possua permissões restritivas de leitura (`chmod 600 .env`) no Linux.*
+
+### Pre-flight Check (Validação Prévia)
+Para impedir que credenciais inválidas ou senhas digitadas incorretamente bloqueiem instantaneamente a conta administrativa de serviço no Active Directory (devido a regras de Lockout sob alto volume concorrente), o sistema realiza um **teste de autenticação preventivo**.
+Antes de disparar as threads em lote, o script busca uma estação ativa e realiza uma tentativa única de logon rápido. Se o AD recusar a credencial por falha de autenticação, o script é **abortado imediatamente**, prevenindo o bloqueio da conta administrativa.
 
 ---
 
@@ -86,7 +91,7 @@ Distribui todos os arquivos `.url` e `.lnk` localizados no diretório `atalhos/`
 ```
 
 ### B. Limpeza de Estações
-Localiza e deleta arquivos obsoletos e diretórios específicos configurados no `config.py`.
+Localiza e deleta arquivos obsoletos e diretórios específicos configurados em `arquivos_limpeza.txt` e `pastas_limpeza.txt`. Adicionalmente, o script realiza a esvaziação automática de arquivos temporários contidos no perfil de todos os usuários da estação (`AppData\Local\Temp`), pulando de forma segura arquivos que estejam em uso pelo sistema operacional ou pelo usuário.
 ```bash
 .venv/bin/python limpeza.py
 ```

@@ -222,6 +222,43 @@ def main():
 
     usuario, senha = obter_credenciais()
 
+    # Pre-flight Check: valida as credenciais no primeiro host online para evitar lockout no AD
+    print("\nExecutando teste prévio de credenciais (Pre-flight Check)...")
+    validado = False
+    erro_autenticacao = False
+    erro_detalhado = ""
+
+    from lib.smb import validar_credenciais_smb
+
+    for pc in computadores:
+        if ping(pc):
+            try:
+                if validar_credenciais_smb(pc, usuario, senha, DOMINIO):
+                    validado = True
+                    break
+                else:
+                    erro_autenticacao = True
+                    break
+            except Exception as e:
+                erro_detalhado = str(e)
+                continue
+
+    if erro_autenticacao:
+        print("\n[ERRO OPERACIONAL CRÍTICO] As credenciais informadas foram RECUSADAS pelo domínio!")
+        print("Execução abortada imediatamente para evitar o bloqueio (Lockout) da conta no Active Directory.")
+        sys.exit(1)
+
+    if not validado and computadores:
+        print(f"\n[AVISO] Não foi possível validar as credenciais em nenhuma estação ativa.")
+        if erro_detalhado:
+            print(f"Último erro de rede reportado: {erro_detalhado}")
+        confirmacao = input("Deseja prosseguir com a execução paralela mesmo assim? (s/N): ").strip().lower()
+        if confirmacao != 's':
+            print("Execução cancelada pelo operador.")
+            sys.exit(0)
+
+    print("Credenciais validadas com sucesso. Iniciando processamento paralelo...\n")
+
     auditor = Auditoria(nome_processo="inventario")
     print(f"Log de execução sendo salvo em: {auditor.arquivo_log}")
 

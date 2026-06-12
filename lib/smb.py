@@ -350,3 +350,36 @@ def _remover_item_pysmb_conexao(conn: SMBConnection, caminho_remoto: str):
         else:
             conn.deleteFiles("C$", sub_caminho)
     conn.deleteDirectory("C$", caminho_normalizado)
+
+
+def validar_credenciais_smb(
+    computador: str,
+    usuario: str,
+    senha: str,
+    dominio: str
+) -> bool:
+    """
+    Tenta uma conexão SMB rápida de teste em uma estação online para validar credenciais.
+    Retorna True se autenticado com sucesso.
+    Retorna False se o domínio recusar as credenciais (Logon Failure / Access Denied).
+    Lança exceção em caso de erros de rede (timeout, host inalcançável).
+    """
+    try:
+        # Tenta conectar com um timeout curto de 2 segundos
+        conn = conectar_pysmb(computador, usuario, senha, dominio, timeout=2)
+        conn.close()
+        return True
+    except Exception as e:
+        msg_erro = str(e).lower()
+        # Indicadores clássicos de credenciais inválidas ou acesso negado no SMB
+        if (
+            "logon failure" in msg_erro or
+            "access denied" in msg_erro or
+            "authentication" in msg_erro or
+            "invalid" in msg_erro or
+            "nt_status_logon_failure" in msg_erro or
+            "nt_status_access_denied" in msg_erro
+        ):
+            return False
+        # Se for erro de rede (timeout, connection refused), propaga para tentarmos em outra máquina
+        raise e
