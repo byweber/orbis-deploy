@@ -24,8 +24,7 @@ Ao acessar o diretório da plataforma no servidor Linux (`/home/lucas/orbis-depl
 *   📂 `logs/` — Logs históricos de auditoria em tempo de execução.
 *   📂 `relatorios/` — Planilhas CSV estruturadas contendo resumos e listagens detalhadas de cada execução.
 *   📄 `computadores.txt` — Arquivo de texto contendo a lista de hostnames ou IPs das estações que serão alvo das automações.
-*   📄 `arquivos_limpeza.txt` — Lista de arquivos/atalhos que devem ser deletados dos terminais.
-*   📄 `pastas_limpeza.txt` — Lista de pastas que devem ser excluídas recursivamente (como `weasis-portable`, `BMA`, etc.).
+*   📄 `limpeza.txt` — Lista unificada de arquivos, atalhos e diretórios/pastas que devem ser deletados dos terminais.
 *   📄 `config.py` — Configurações globais (número de threads concorrentes, timeouts e domínio do hospital).
 
 ---
@@ -78,12 +77,12 @@ Utilizada para distribuir novos sistemas ou formulários (ex: atalhos para pront
 
 ### Rotina B: Limpeza e Sanitização
 Utilizada para apagar atalhos de sistemas antigos no desktop e remover diretórios obsoletos que ocupam espaço desnecessário no disco rígido.
-1. Edite os arquivos `arquivos_limpeza.txt` e `pastas_limpeza.txt` conforme a necessidade.
+1. Edite o arquivo unificado `limpeza.txt` conforme a necessidade.
 2. Execute o comando:
    ```bash
    .venv/bin/python limpeza.py
    ```
-3. O script removerá os arquivos e pastas configurados e, em seguida, **esvaziará a pasta temporária (`AppData\Local\Temp`) de todos os perfis de usuários locais e de domínio** que já efetuaram logon na máquina.
+3. O script detectará automaticamente o tipo de cada caminho e executará a remoção adequada dos arquivos e diretórios especificados.
 
 ### Rotina C: Coleta de Inventário
 Utilizada para auditorias de conformidade e levantamento de hardware/software de rede.

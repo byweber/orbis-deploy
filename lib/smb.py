@@ -64,6 +64,7 @@ def conectar_pysmb(
     """
     Estabelece uma conexão SMB usando a biblioteca pysmb (Fallback).
     Negocia automaticamente o protocolo mais seguro (SMB2/SMB3) usando IP direto.
+    Garante o fechamento de sockets em caso de falha de conexão para evitar vazamento de FDs.
     """
     ip = resolver_ip(computador)
     conn = SMBConnection(
@@ -75,9 +76,22 @@ def conectar_pysmb(
         use_ntlm_v2=True,
         is_direct_tcp=True
     )
-    if conn.connect(ip, 445, timeout=timeout):
-        return conn
-    raise Exception(f"Não foi possível conectar via pysmb ao IP {ip} na porta 445.")
+    try:
+        if conn.connect(ip, 445, timeout=timeout):
+            return conn
+        # Se retornar False (erro de autenticação/conexão), fechamos explicitamente
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise Exception(f"Não foi possível conectar via pysmb ao IP {ip} na porta 445.")
+    except Exception as e:
+        # Se ocorrer exceção de rede (timeout, connection refused), também fechamos explicitamente
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise e
 
 
 def existe(
@@ -383,3 +397,36 @@ def validar_credenciais_smb(
             return False
         # Se for erro de rede (timeout, connection refused), propaga para tentarmos em outra máquina
         raise e
+
+
+def verificar_se_diretorio(
+    computador: str,
+    caminho: str,
+    usuario: str,
+    senha: str,
+    dominio: str
+) -> bool:
+    """
+    Verifica se o caminho remoto corresponde a um diretório.
+    Tenta pysmb primeiro e cai no fallback por smbclient se necessário.
+    """
+    conn = None
+    try:
+        conn = conectar_pysmb(computador, usuario, senha, dominio)
+        caminho_normalizado = caminho.replace("\\", "/")
+        if caminho_normalizado.startswith("/"):
+            caminho_normalizado = caminho_normalizado[1:]
+        attrs = conn.getAttributes("C$", caminho_normalizado)
+        return attrs.isDirectory
+    except Exception:
+        # Fallback via smbclient
+        caminho_win = caminho.replace("/", "\\")
+        res = executar_smb(computador, f'allinfo "{caminho_win}"', usuario, senha, dominio)
+        if res.returncode == 0 and "directory" in res.stdout.lower():
+            return True
+        # Dedução local se tudo falhar
+        nome = caminho.replace("\\", "/").split("/")[-1]
+        return "." not in nome
+    finally:
+        if conn:
+            conn.close()

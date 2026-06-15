@@ -8,13 +8,21 @@ from config import (
     DOMINIO,
     MAX_THREADS,
     ARQUIVO_COMPUTADORES,
-    ARQUIVOS_LIMPEZA,
-    PASTAS_LIMPEZA
+    ITENS_LIMPEZA
 )
 from lib.rede import ping
-from lib.smb import existe, remover_arquivo, remover_diretorio_recursivo, limpar_temporarios_usuarios
+from lib.smb import existe, remover_arquivo, remover_diretorio_recursivo, verificar_se_diretorio
 from lib.credenciais import obter_credenciais
 from lib.auditoria import Auditoria
+
+
+def verificar_se_pasta_local(caminho: str) -> bool:
+    """
+    Deduz localmente se um caminho corresponde a uma pasta
+    baseando-se na presença de pontos de extensão no último segmento.
+    """
+    nome = caminho.replace("\\", "/").split("/")[-1]
+    return "." not in nome
 
 
 def limpar_computador(
@@ -36,18 +44,12 @@ def limpar_computador(
             resultado="OFFLINE",
             mensagem="Estação inalcançável via ping"
         )
-        for arq in ARQUIVOS_LIMPEZA:
+        for item in ITENS_LIMPEZA:
+            tipo_item = "PASTA" if verificar_se_pasta_local(item) else "ARQUIVO"
             auditor.adicionar_detalhe(
                 computador,
-                objeto=arq,
-                tipo="ARQUIVO",
-                resultado="OFFLINE"
-            )
-        for pasta in PASTAS_LIMPEZA:
-            auditor.adicionar_detalhe(
-                computador,
-                objeto=pasta,
-                tipo="PASTA",
+                objeto=item,
+                tipo=tipo_item,
                 resultado="OFFLINE"
             )
         auditor.adicionar_resumo(
@@ -73,132 +75,72 @@ def limpar_computador(
     itens_nao_encontrados = 0
     erros = []
 
-    # Limpeza de Arquivos
-    for arq in ARQUIVOS_LIMPEZA:
+    for item in ITENS_LIMPEZA:
         try:
-            if existe(computador, arq, usuario, senha, DOMINIO):
-                sucesso = remover_arquivo(computador, arq, usuario, senha, DOMINIO)
+            if existe(computador, item, usuario, senha, DOMINIO):
+                # Determina dinamicamente se é diretório ou arquivo
+                eh_dir = verificar_se_diretorio(computador, item, usuario, senha, DOMINIO)
+                
+                if eh_dir:
+                    sucesso = remover_diretorio_recursivo(computador, item, usuario, senha, DOMINIO)
+                    tipo_item = "PASTA"
+                    acao_str = "REMOVER_PASTA"
+                    msg_sucesso = f"Pasta '{item}' removida com sucesso"
+                    resultado_detalhe = "REMOVIDA"
+                else:
+                    sucesso = remover_arquivo(computador, item, usuario, senha, DOMINIO)
+                    tipo_item = "ARQUIVO"
+                    acao_str = "REMOVER_ARQUIVO"
+                    msg_sucesso = f"Arquivo '{item}' removido com sucesso"
+                    resultado_detalhe = "REMOVIDO"
+
                 if sucesso:
                     itens_removidos += 1
                     auditor.registrar_acao(
                         computador,
-                        acao="REMOVER_ARQUIVO",
+                        acao=acao_str,
                         resultado="OK",
-                        mensagem=f"Arquivo '{arq}' removido com sucesso"
+                        mensagem=msg_sucesso
                     )
                     auditor.adicionar_detalhe(
                         computador,
-                        objeto=arq,
-                        tipo="ARQUIVO",
-                        resultado="REMOVIDO"
+                        objeto=item,
+                        tipo=tipo_item,
+                        resultado=resultado_detalhe
                     )
                 else:
-                    raise Exception("Falha na exclusão do arquivo")
+                    raise Exception(f"Falha ao executar a deleção de {tipo_item.lower()}")
             else:
+                tipo_item = "PASTA" if verificar_se_pasta_local(item) else "ARQUIVO"
                 itens_nao_encontrados += 1
                 auditor.registrar_acao(
                     computador,
-                    acao="VERIFICAR_ARQUIVO",
+                    acao="VERIFICAR_ITEM",
                     resultado="OK",
-                    mensagem=f"Arquivo '{arq}' não existe"
+                    mensagem=f"{tipo_item.capitalize()} '{item}' não existe"
                 )
                 auditor.adicionar_detalhe(
                     computador,
-                    objeto=arq,
-                    tipo="ARQUIVO",
-                    resultado="NAO_ENCONTRADO"
+                    objeto=item,
+                    tipo=tipo_item,
+                    resultado="NAO_ENCONTRADA" if tipo_item == "PASTA" else "NAO_ENCONTRADO"
                 )
         except Exception as e:
             msg_erro = str(e).strip()
-            erros.append(f"Arquivo {arq}: {msg_erro}")
+            tipo_item = "PASTA" if verificar_se_pasta_local(item) else "ARQUIVO"
+            erros.append(f"{tipo_item.capitalize()} {item}: {msg_erro}")
             auditor.registrar_acao(
                 computador,
-                acao="REMOVER_ARQUIVO",
+                acao="REMOVER_ITEM",
                 resultado="ERRO",
-                mensagem=f"Falha ao remover arquivo '{arq}': {msg_erro}"
+                mensagem=f"Falha ao remover {tipo_item.lower()} '{item}': {msg_erro}"
             )
             auditor.adicionar_detalhe(
                 computador,
-                objeto=arq,
-                tipo="ARQUIVO",
+                objeto=item,
+                tipo=tipo_item,
                 resultado=f"FALHA: {msg_erro}"
             )
-
-    # Limpeza de Pastas
-    for pasta in PASTAS_LIMPEZA:
-        try:
-            if existe(computador, pasta, usuario, senha, DOMINIO):
-                sucesso = remover_diretorio_recursivo(computador, pasta, usuario, senha, DOMINIO)
-                if sucesso:
-                    itens_removidos += 1
-                    auditor.registrar_acao(
-                        computador,
-                        acao="REMOVER_PASTA",
-                        resultado="OK",
-                        mensagem=f"Pasta '{pasta}' removida com sucesso"
-                    )
-                    auditor.adicionar_detalhe(
-                        computador,
-                        objeto=pasta,
-                        tipo="PASTA",
-                        resultado="REMOVIDA"
-                    )
-                else:
-                    raise Exception("Falha na remoção da pasta")
-            else:
-                itens_nao_encontrados += 1
-                auditor.registrar_acao(
-                    computador,
-                    acao="VERIFICAR_PASTA",
-                    resultado="OK",
-                    mensagem=f"Pasta '{pasta}' não existe"
-                )
-                auditor.adicionar_detalhe(
-                    computador,
-                    objeto=pasta,
-                    tipo="PASTA",
-                    resultado="NAO_ENCONTRADA"
-                )
-        except Exception as e:
-            msg_erro = str(e).strip()
-            erros.append(f"Pasta {pasta}: {msg_erro}")
-            auditor.registrar_acao(
-                computador,
-                acao="REMOVER_PASTA",
-                resultado="ERRO",
-                mensagem=f"Falha ao remover pasta '{pasta}': {msg_erro}"
-            )
-            auditor.adicionar_detalhe(
-                computador,
-                objeto=pasta,
-                tipo="PASTA",
-                resultado=f"FALHA: {msg_erro}"
-            )
-
-    # Limpeza de pastas temporárias de perfis de usuários
-    try:
-        removidos_temp, erros_temp = limpar_temporarios_usuarios(computador, usuario, senha, DOMINIO)
-        itens_removidos += removidos_temp
-        if removidos_temp > 0:
-            auditor.registrar_acao(
-                computador,
-                acao="LIMPAR_TEMPORARIOS",
-                resultado="OK",
-                mensagem=f"Limpos {removidos_temp} arquivos temporários de perfis de usuários (erros/bloqueados: {erros_temp})"
-            )
-            auditor.adicionar_detalhe(
-                computador,
-                objeto="Perfis de Usuários (Temp)",
-                tipo="TEMPORARIOS",
-                resultado=f"LIMPO ({removidos_temp} itens removidos)"
-            )
-    except Exception as e:
-        auditor.registrar_acao(
-            computador,
-            acao="LIMPAR_TEMPORARIOS",
-            resultado="AVISO",
-            mensagem=f"Não foi possível limpar os temporários dos usuários: {e}"
-        )
 
     if erros:
         status_final = "ERRO"

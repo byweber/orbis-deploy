@@ -1,0 +1,31 @@
+# Arquivos e pastas a serem removidos das estações (caminhos relativos ao C$)
+# Adicione um caminho por linha. Linhas iniciadas com '#' são ignoradas.
+
+# --- ATALHOS / ARQUIVOS ---
+Users/Public/Desktop/SoulMV PEP.lnk
+Users/Public/Desktop/SoulMV.lnk
+Users/Public/Desktop/SPX Imagem.url
+Users/Public/Desktop/CIENTIFICA LAB.url
+Users/Public/Desktop/FORMULARIO LIMPEZA.url
+Users/Public/Desktop/SOLICITACAO DE TRANSPORTE.lnk
+Users/Public/Desktop/MV Soul TREINAMENTO.lnk
+Users/Public/Desktop/SoulMV PEP - TREINAMENTO.lnk
+Users/Public/Desktop/SoulMV SACR - TREINAMENTO.lnk
+Users/Public/Desktop/REDE.bat
+Users/Public/Desktop/exemplo.bat
+Users/Public/Desktop/Spark.lnk
+Users/Public/Desktop/NOTIFICACAO DE EVENTOS ADVERSOS.lnk
+Users/Public/Desktop/FORMULARIOS VIRADA DO SISTEMA.lnk
+Users/Public/Desktop/MODELO_AIH.pdf
+Users/Public/Desktop/INSTALACAO IMPRESSORAS.lnk
+
+# --- DIRETÓRIOS / PASTAS ---
+weasis-portable
+Users/Public/Desktop/MV2000
+BMA
+instalacao_mv2000
+JAMS Informatica
+orant
+Recursos
+UTIL
+OCX

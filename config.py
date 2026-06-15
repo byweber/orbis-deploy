@@ -17,7 +17,7 @@ DOMINIO = "PMJLLE"
 # EXECUÇÃO
 # ============================================================
 
-MAX_THREADS = 50
+MAX_THREADS = 20
 
 TIMEOUT_PING = 1
 
@@ -69,8 +69,7 @@ def _carregar_lista_limpeza(caminho_arquivo: Path) -> list:
         ]
 
 
-ARQUIVOS_LIMPEZA = _carregar_lista_limpeza(BASE_DIR / "arquivos_limpeza.txt")
-PASTAS_LIMPEZA = _carregar_lista_limpeza(BASE_DIR / "pastas_limpeza.txt")
+ITENS_LIMPEZA = _carregar_lista_limpeza(BASE_DIR / "limpeza.txt")
 
 # ============================================================
 # DEPLOY

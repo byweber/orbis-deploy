@@ -37,11 +37,10 @@ orbis-deploy/
 
 ## 2. Configurações Globais e Listas Dinâmicas (`config.py`)
 
-As definições operacionais estão concentradas no arquivo `config.py` e em dois arquivos de texto dedicados na raiz:
+As definições operacionais estão concentradas no arquivo `config.py` e em um arquivo de texto unificado na raiz:
 * `MAX_THREADS = 50`: Controla o nível de concorrência para processamento das 600+ estações simultaneamente.
 * `TIMEOUT_PING = 1`: Tempo máximo de espera para o teste rápido de conectividade ICMP.
-* `arquivos_limpeza.txt`: Lista de atalhos e arquivos a serem excluídos do Desktop Público ou subpastas das estações.
-* `pastas_limpeza.txt`: Lista de diretórios a serem removidos recursivamente das estações (ex: `weasis-portable`, `BMA`, `Recursos`, etc.).
+* `limpeza.txt`: Lista unificada de arquivos, atalhos e diretórios/pastas a serem removidos das estações.
 
 ---
 
@@ -91,7 +90,7 @@ Distribui todos os arquivos `.url` e `.lnk` localizados no diretório `atalhos/`
 ```
 
 ### B. Limpeza de Estações
-Localiza e deleta arquivos obsoletos e diretórios específicos configurados em `arquivos_limpeza.txt` e `pastas_limpeza.txt`. Adicionalmente, o script realiza a esvaziação automática de arquivos temporários contidos no perfil de todos os usuários da estação (`AppData\Local\Temp`), pulando de forma segura arquivos que estejam em uso pelo sistema operacional ou pelo usuário.
+Localiza e deleta arquivos e diretórios/pastas obsoletas configurados de forma unificada no arquivo `limpeza.txt`. O script detecta em tempo real o tipo de cada objeto (se é arquivo ou pasta) e executa a remoção adequada de cada item.
 ```bash
 .venv/bin/python limpeza.py
 ```

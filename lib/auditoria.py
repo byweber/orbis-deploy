@@ -1,4 +1,5 @@
 import os
+import threading
 from datetime import datetime
 from pathlib import Path
 from config import PASTA_LOGS
@@ -18,6 +19,7 @@ class Auditoria:
         self.nome_processo = nome_processo
         self.timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
         self.arquivo_log = PASTA_LOGS / f"{nome_processo}_{self.timestamp}.log"
+        self.lock = threading.Lock()
 
         # Armazenamento em memória para exportação posterior
         self.registros_resumo = []
@@ -39,14 +41,15 @@ class Auditoria:
         """
         agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
-        # Gravação em arquivo texto no formato exato requerido
-        with open(self.arquivo_log, "a", encoding="utf-8") as f:
-            f.write(f"{agora}\n")
-            f.write(f"{computador}\n")
-            f.write(f"{acao}\n")
-            f.write(f"{resultado}\n")
-            f.write(f"{mensagem}\n")
-            f.write("\n")
+        # Gravação em arquivo texto protegida por lock para evitar concorrência e vazamento de FD
+        with self.lock:
+            with open(self.arquivo_log, "a", encoding="utf-8") as f:
+                f.write(f"{agora}\n")
+                f.write(f"{computador}\n")
+                f.write(f"{acao}\n")
+                f.write(f"{resultado}\n")
+                f.write(f"{mensagem}\n")
+                f.write("\n")
 
         # Exibição no terminal via rich
         estilo = "green" if resultado == "OK" else "yellow" if resultado == "OFFLINE" else "red"
