@@ -24,7 +24,7 @@ weasis-portable
 Users/Public/Desktop/MV2000
 BMA
 instalacao_mv2000
-JAMS Informatica
+#JAMS Informatica
 orant
 Recursos
 UTIL

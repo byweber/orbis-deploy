@@ -17,7 +17,7 @@ DOMINIO = "PMJLLE"
 # EXECUÇÃO
 # ============================================================
 
-MAX_THREADS = 20
+MAX_THREADS = 30
 
 TIMEOUT_PING = 1
 
@@ -79,3 +79,22 @@ EXTENSOES_ATALHOS = (
     ".url",
     ".lnk"
 )
+
+# ============================================================
+# CARREGAMENTO DE COMPUTADORES
+# ============================================================
+
+def carregar_computadores() -> list[str]:
+    """
+    Carrega a lista de computadores a partir do arquivo configurado,
+    removendo comentários e linhas vazias.
+    """
+    caminho = BASE_DIR / ARQUIVO_COMPUTADORES
+    if not caminho.exists():
+        return []
+    with open(caminho, "r", encoding="utf-8") as f:
+        return [
+            linha.strip()
+            for linha in f
+            if linha.strip() and not linha.strip().startswith("#")
+        ]

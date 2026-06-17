@@ -23,7 +23,9 @@ orbis-deploy/
 │
 ├── deploy_atalhos.py     # Script para implantação de atalhos no Desktop Público
 ├── limpeza.py            # Script para remoção de arquivos e pastas obsoletas
+├── limpar_temp.py        # Script para limpeza concorrente de arquivos temporários de usuários
 ├── inventario.py         # Script para coleta de hardware, SO, IP e sessões
+├── app.py                # Painel de controle Web (Streamlit) para interface gráfica e auditoria
 │
 └── lib/                  # Módulos auxiliares
     ├── credenciais.py    # Aquisição segura de credenciais (getpass / env)
@@ -38,7 +40,7 @@ orbis-deploy/
 ## 2. Configurações Globais e Listas Dinâmicas (`config.py`)
 
 As definições operacionais estão concentradas no arquivo `config.py` e em um arquivo de texto unificado na raiz:
-* `MAX_THREADS = 50`: Controla o nível de concorrência para processamento das 600+ estações simultaneamente.
+* `MAX_THREADS = 30`: Controla o nível de concorrência para processamento das 600+ estações simultaneamente (balanceado para evitar gargalos de rede/I/O).
 * `TIMEOUT_PING = 1`: Tempo máximo de espera para o teste rápido de conectividade ICMP.
 * `limpeza.txt`: Lista unificada de arquivos, atalhos e diretórios/pastas a serem removidos das estações.
 
@@ -95,11 +97,43 @@ Localiza e deleta arquivos e diretórios/pastas obsoletas configurados de forma 
 .venv/bin/python limpeza.py
 ```
 
-### C. Coleta de Inventário
+### C. Limpeza de Pastas Temporárias de Usuários
+Efetua a varredura nas pastas de perfil de usuários (`C:\Users`) e deleta arquivos e diretórios da pasta `AppData\Local\Temp` para liberar espaço em disco.
+```bash
+.venv/bin/python limpar_temp.py
+```
+
+### D. Coleta de Inventário
 Conecta-se à estação via PowerShell Remoting (WinRM/pypsrp) e extrai informações detalhadas em formato JSON nativo: Hostname, IP ativo, Sistema Operacional, Espaço Livre em C: e Usuário logado fisicamente no console.
 ```bash
 .venv/bin/python inventario.py
 ```
+
+---
+
+## 5. Painel de Controle Web GUI (`app.py`)
+
+A plataforma conta com um Painel Web amigável construído em **Streamlit**, permitindo gerenciar todo o fluxo operacional a partir do navegador.
+
+### A. Executando o Painel
+Para rodar a interface de forma contínua no servidor:
+```bash
+.venv/bin/streamlit run app.py --server.port 8501 --server.address 0.0.0.0
+```
+
+### B. Recursos Disponíveis
+* **Portal de Autenticação AD (Login Gate)**: Tela de login inicial restritiva e institucional. Valida as credenciais do operador contra o domínio Active Directory por meio de testes SMB contra um terminal ativo selecionado da lista ou digitado manualmente, bloqueando o acesso total à aplicação para usuários não autenticados. Possui um controle de autorização integrado baseado em perfil: apenas usuários administradores (cujo login inicia com a letra 'a' ou 'A') são autorizados a entrar, enquanto usuários comuns (iniciados com 'u' ou 'U') são rejeitados.
+* **Painel Executivo**: Dispare qualquer uma das 4 rotinas com monitoramento em tempo real (barra de progresso, métricas rápidas de sucesso/erro e tabela de estações).
+* **Painel de Conectividade em Lote**: Realize uma varredura de conectividade em tempo real para todos os hosts cadastrados com exibição de métricas (Online, Offline e % Disponibilidade) e tabela detalhada.
+* **Filtragem Inteligente (Ping Sweep Pré-Processamento)**: Ao habilitar a opção correspondente, o motor do deploy realiza um ping sweep concorrente prévio. Estações identificadas como offline são registradas diretamente nos logs e relatórios como `OFFLINE` de forma instantânea, economizando 100% dos timeouts de fila e concentrando o processamento real apenas nos computadores online.
+* **Gestão de Alvos**: Altere `computadores.txt` e `limpeza.txt` diretamente em caixas de edição na tela.
+* **Upload de Atalhos**: Arraste e solte novos arquivos `.lnk` ou `.url` diretamente na pasta `atalhos/`.
+* **Scanner de Rede (Descoberta Ativa)**: Varra subredes inteiras (formato CIDR ou faixa com hífen) à procura de terminais Windows com porta SMB (445) aberta. O sistema autodetecta a subrede local do servidor para conveniência e permite resolver nomes de hosts via DNS e importá-los diretamente para a lista oficial de computadores com apenas um clique.
+* **Diagnóstico Individual (Troubleshooting)**: Execute testes de 4 etapas em tempo real para qualquer estação específica da rede (Ping ICMP -> Conectividade SMB 445 -> Autenticação Active Directory no compartilhamento C$ -> Escrita/Remoção de arquivo temporário de teste no Desktop Público), exibindo logs detalhados e alertas de diagnóstico para rápida resolução de problemas.
+* **Ferramentas de Suporte Remoto**: Execute ações administrativas pontuais em estações de forma isolada via WinRM (Reiniciar serviço de Spooler de Impressão, Encerrar processos congelados como o SoulMV.exe por taskkill remoto, Enviar sinalizador de Reboot/Reinicialização forçada e Consultar Uptime detalhado e Logon ativo).
+* **Alertas Proativos de Infraestrutura**: Ao carregar um relatório de inventário consolidado, o sistema audita automaticamente a coluna de armazenamento e exibe um painel de alerta contendo as estações críticas que possuem menos de 10 GB de espaço em disco no volume principal `C:`.
+* **Histórico e Downloads**: Visualize planilhas CSV e logs de execução em tabelas interativas na tela e faça download dos relatórios.
+
 *Fallback:* Se a porta WinRM (5985/5986) estiver bloqueada na estação, o sistema utiliza a rede local e resolução DNS do Python para mapear o Hostname e o IP da máquina, registrando os demais campos como `N/A (Erro WinRM)` sem travar a execução.
 
 ---
@@ -148,3 +182,14 @@ Dois relatórios são exportados no final de cada processo (utilizando `;` como 
 1. **Segurança acima de Velocidade:** O ping e os limites de conexão evitam sobrecargas na rede interna do hospital.
 2. **Auditoria acima de Conveniência:** Cada arquivo deletado ou alterado é logado com a mensagem exata do erro retornado pelo Windows ou pelo smbclient. Não há falhas silenciosas.
 3. **Confiabilidade:** O paralelismo permite cobrir todas as 600+ estações em poucos minutos, garantindo que as atualizações críticas de sistemas médicos (ex. SoulMV PEP) cheguem aos terminais sem interrupções operacionais.
+
+---
+
+## 8. Histórico de Correções Técnicas e Estabilização
+
+### A. Resolução de Vazamento de Descritores de Arquivos (Too Many Open Files - Junho/2026)
+*   **Problema:** Sob execução altamente concorrente (50 threads) e processamento de centenas de estações (555+ computadores) com múltiplos itens configurados para limpeza unificada no `limpeza.txt`, o script apresentou falha com `OSError: [Errno 24] Too many open files`. A tabela de File Descriptors (FDs) do processo Python atingiu o limite padrão (`1024`), bloqueando a abertura do `/dev/null` nos subprocessos e no arquivo de log.
+*   **Causa Raiz:** A função `verificar_se_diretorio` em `lib/smb.py` abria conexões `pysmb` com sucesso mas carecia da cláusula `finally: if conn: conn.close()`. Sockets TCP permaneciam abertos na tabela de conexões do processo principal até a coleta tardia do Garbage Collector. Adicionalmente, a gravação concorrente de logs nas threads sem lock gerava disputa de descritores.
+*   **Ações de Correção:**
+    1.  **Fechamento Síncrono de Sockets:** Introdução do bloco `finally` em `verificar_se_diretorio` e try/except detalhado em `conectar_pysmb` para forçar o fechamento de sockets do `pysmb` em caso de erros e timeouts. Isso faz com que o kernel do Linux recupere e libere o FD correspondente instantaneamente.
+    2.  **Sincronização do Logger (Thread-Safe):** Adicionado `threading.Lock` na classe `Auditoria` (`lib/auditoria.py`), serializando as chamadas de abertura/escrita do log físico do script e evitando o acúmulo de concorrência de I/O sobre o mesmo arquivo.

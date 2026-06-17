@@ -65,13 +65,14 @@ class Auditoria:
         itens_removidos: int = 0,
         itens_nao_encontrados: int = 0
     ) -> None:
-        """Adiciona uma linha ao relatório de resumo."""
-        self.registros_resumo.append([
-            computador,
-            status,
-            itens_removidos,
-            itens_nao_encontrados
-        ])
+        """Adiciona uma linha ao relatório de resumo (thread-safe)."""
+        with self.lock:
+            self.registros_resumo.append([
+                computador,
+                status,
+                itens_removidos,
+                itens_nao_encontrados
+            ])
 
     def adicionar_detalhe(
         self,
@@ -80,13 +81,15 @@ class Auditoria:
         tipo: str,
         resultado: str
     ) -> None:
-        """Adiciona uma linha ao relatório detalhado."""
-        self.registros_detalhados.append([
-            computador,
-            objeto,
-            tipo,
-            resultado
-        ])
+        """Adiciona uma linha ao relatório detalhado (thread-safe)."""
+        with self.lock:
+            self.registros_detalhados.append([
+                computador,
+                objeto,
+                tipo,
+                resultado
+            ])
+
 
     def salvar_relatorios(self) -> tuple[Path, Path]:
         """

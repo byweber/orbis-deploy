@@ -1,26 +1,31 @@
 import subprocess
 import socket
+import threading
 from typing import List, Tuple
 from smb.SMBConnection import SMBConnection
 
 # Cache estático de DNS para evitar consultas redundantes e sobrecarga do DNS Resolver local
+_dns_lock = threading.Lock()
 _dns_cache = {}
 
 
 def resolver_ip(hostname: str) -> str:
     """
     Resolve o hostname de um computador para o respectivo IP e armazena em cache
-    para evitar consultas DNS repetidas durante o fluxo paralelo.
+    para evitar consultas DNS repetidas durante o fluxo paralelo (thread-safe).
     """
-    if hostname in _dns_cache:
-        return _dns_cache[hostname]
+    with _dns_lock:
+        if hostname in _dns_cache:
+            return _dns_cache[hostname]
     try:
         ip = socket.gethostbyname(hostname)
-        _dns_cache[hostname] = ip
+        with _dns_lock:
+            _dns_cache[hostname] = ip
         return ip
     except Exception:
         # Fallback seguro para o próprio nome caso não seja possível resolver
         return hostname
+
 
 
 def executar_smb(
