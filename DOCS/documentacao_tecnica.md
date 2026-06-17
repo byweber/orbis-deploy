@@ -122,7 +122,7 @@ Para rodar a interface de forma contínua no servidor:
 ```
 
 ### B. Recursos Disponíveis
-* **Portal de Autenticação AD (Login Gate)**: Tela de login inicial restritiva e institucional. Valida as credenciais do operador contra o domínio Active Directory por meio de testes SMB contra um terminal ativo selecionado da lista ou digitado manualmente, bloqueando o acesso total à aplicação para usuários não autenticados. Possui um controle de autorização integrado baseado em perfil: apenas usuários administradores (cujo login inicia com a letra 'a' ou 'A') são autorizados a entrar, enquanto usuários comuns (iniciados com 'u' ou 'U') são rejeitados.
+* **Portal de Autenticação AD (Login Gate)**: Tela de login inicial restritiva e institucional. Valida as credenciais do operador contra o domínio Active Directory por meio de testes SMB contra um terminal ativo selecionado da lista ou digitado manualmente, bloqueando o acesso total à aplicação para usuários não autenticados. Possui um controle de autorização integrado baseado em perfil: apenas usuários administradores (cujo login inicia com a letra 'a' ou 'A') são autorizados a entrar, enquanto usuários comuns (iniciados com 'u' ou 'U') são rejeitados. Para maior segurança, as credenciais de sessão são criptografadas simetricamente em memória volátil (`st.session_state`) usando uma chave simétrica temporária gerada aleatoriamente a cada nova sessão de execução do navegador (`os.urandom`), impedindo vazamento de senhas em texto puro na RAM do servidor.
 * **Painel Executivo**: Dispare qualquer uma das 4 rotinas com monitoramento em tempo real (barra de progresso, métricas rápidas de sucesso/erro e tabela de estações).
 * **Painel de Conectividade em Lote**: Realize uma varredura de conectividade em tempo real para todos os hosts cadastrados com exibição de métricas (Online, Offline e % Disponibilidade) e tabela detalhada.
 * **Filtragem Inteligente (Ping Sweep Pré-Processamento)**: Ao habilitar a opção correspondente, o motor do deploy realiza um ping sweep concorrente prévio. Estações identificadas como offline são registradas diretamente nos logs e relatórios como `OFFLINE` de forma instantânea, economizando 100% dos timeouts de fila e concentrando o processamento real apenas nos computadores online.
@@ -130,7 +130,8 @@ Para rodar a interface de forma contínua no servidor:
 * **Upload de Atalhos**: Arraste e solte novos arquivos `.lnk` ou `.url` diretamente na pasta `atalhos/`.
 * **Scanner de Rede (Descoberta Ativa)**: Varra subredes inteiras (formato CIDR ou faixa com hífen) à procura de terminais Windows com porta SMB (445) aberta. O sistema autodetecta a subrede local do servidor para conveniência e permite resolver nomes de hosts via DNS e importá-los diretamente para a lista oficial de computadores com apenas um clique.
 * **Diagnóstico Individual (Troubleshooting)**: Execute testes de 4 etapas em tempo real para qualquer estação específica da rede (Ping ICMP -> Conectividade SMB 445 -> Autenticação Active Directory no compartilhamento C$ -> Escrita/Remoção de arquivo temporário de teste no Desktop Público), exibindo logs detalhados e alertas de diagnóstico para rápida resolução de problemas.
-* **Ferramentas de Suporte Remoto**: Execute ações administrativas pontuais em estações de forma isolada via WinRM (Reiniciar serviço de Spooler de Impressão, Encerrar processos congelados como o SoulMV.exe por taskkill remoto, Enviar sinalizador de Reboot/Reinicialização forçada e Consultar Uptime detalhado e Logon ativo).
+* **Ferramentas de Suporte Remoto**: Execute ações administrativas pontuais em estações de forma isolada via WinRM (Reiniciar serviço de Spooler de Impressão, Encerrar processos congelados como o SoulMV.exe por taskkill remoto, Enviar sinalizador de Reboot/Reinicialização forçada, Consultar Uptime detalhado, Logon ativo e Espaço livre de armazenamento em disco com alertas visuais integrados, e Instalação/Atualização silenciosa e remota do CentBrowser & cliente SoulMV).
+* **Tradutor de Erros Operacionais**: Integração com dicionário de erros (`lib/tradutor.py`) para converter exceções de rede, portas, SMB e WinRM em diagnósticos amigáveis e explicativos em português para o operador técnico.
 * **Alertas Proativos de Infraestrutura**: Ao carregar um relatório de inventário consolidado, o sistema audita automaticamente a coluna de armazenamento e exibe um painel de alerta contendo as estações críticas que possuem menos de 10 GB de espaço em disco no volume principal `C:`.
 * **Histórico e Downloads**: Visualize planilhas CSV e logs de execução em tabelas interativas na tela e faça download dos relatórios.
 
@@ -193,3 +194,22 @@ Dois relatórios são exportados no final de cada processo (utilizando `;` como 
 *   **Ações de Correção:**
     1.  **Fechamento Síncrono de Sockets:** Introdução do bloco `finally` em `verificar_se_diretorio` e try/except detalhado em `conectar_pysmb` para forçar o fechamento de sockets do `pysmb` em caso de erros e timeouts. Isso faz com que o kernel do Linux recupere e libere o FD correspondente instantaneamente.
     2.  **Sincronização do Logger (Thread-Safe):** Adicionado `threading.Lock` na classe `Auditoria` (`lib/auditoria.py`), serializando as chamadas de abertura/escrita do log físico do script e evitando o acúmulo de concorrência de I/O sobre o mesmo arquivo.
+
+---
+
+## 9. Roadmap de Desenvolvimento Futuro
+
+### A. Integração com Bot de Telegram (Controle Móvel Remoto)
+*   **Objetivo**: Permitir que operadores e administradores de TI autorizados consultem o status da rede e disparem tarefas em lote por comandos de chat no Telegram.
+*   **Arquitetura Planejada**:
+    *   **Long Polling Loop**: Execução de uma thread daemon em background que consome a API oficial do Telegram (`getUpdates`) sem expor portas de entrada ou exigir HTTPS/CORS público na infraestrutura do hospital.
+    *   **Controle de Acesso por ID (Allowlist)**: Restrição rígida a chat IDs configurados. Tentativas de acessos externos desconhecidos serão descartadas e reportadas.
+    *   **Autenticação do Chat**: Permite autenticação por comando `/login [usuario] [senha] [dominio]`. O bot executa a validação contra o AD em tempo real e em seguida invoca `deleteMessage` para remover as credenciais do histórico de mensagens para fins de segurança.
+    *   **Comandos Propostos**:
+        *   `/status` - Executa varredura (Ping Sweep) rápida e retorna métricas consolidadas de disponibilidade.
+        *   `/deploy_atalhos` - Executa a rotina de atalhos em lote nas máquinas online.
+        *   `/limpeza` - Dispara a limpeza de arquivos obsoletos do sistema.
+        *   `/limpar_temp` - Inicia a remoção de caches e pastas temporárias de usuários.
+        *   `/inventario` - Coleta e anexa no chat o CSV consolidado com o inventário físico da rede.
+        *   `/ajuda` - Lista todos os comandos disponíveis e sintaxe recomendada.
+*   **Entrega de Relatórios**: Ao término de cada rotina disparada, o bot compila os resultados e anexa o relatório CSV final diretamente no chat privado do operador.
