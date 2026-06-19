@@ -128,3 +128,20 @@ class Auditoria:
         )
 
         return arq_resumo, arq_detalhado
+
+
+PAINEL_LOG_LOCK = threading.Lock()
+
+def registrar_auditoria_painel(operador: str, acao: str, detalhe: str) -> None:
+    """
+    Registra uma ação executada no painel web pelo operador em logs/auditoria_painel.log.
+    """
+    try:
+        PASTA_LOGS.mkdir(parents=True, exist_ok=True)
+        arquivo = PASTA_LOGS / "auditoria_painel.log"
+        agora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+        with PAINEL_LOG_LOCK:
+            with open(arquivo, "a", encoding="utf-8") as f:
+                f.write(f"[{agora}] Operador: {operador} | Ação: {acao} | Detalhe: {detalhe}\n")
+    except Exception:
+        pass

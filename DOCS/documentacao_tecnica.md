@@ -62,6 +62,9 @@ As credenciais de domínio podem ser fornecidas de duas maneiras:
    ```
    *Nota: Garanta que o arquivo `.env` possua permissões restritivas de leitura (`chmod 600 .env`) no Linux.*
 
+3. **Auto-Timeout por Inatividade (Auto-Logout):**
+   Com o intuito de prevenir o acesso não autorizado caso a console seja deixada aberta pelo operador, o painel encerra a sessão e limpa todas as credenciais da RAM (`st.session_state.ad_pass_enc = ""`) automaticamente após **15 minutos (900 segundos)** de inatividade, redirecionando o operador para o login gate.
+
 ### Pre-flight Check (Validação Prévia)
 Para impedir que credenciais inválidas ou senhas digitadas incorretamente bloqueiem instantaneamente a conta administrativa de serviço no Active Directory (devido a regras de Lockout sob alto volume concorrente), o sistema realiza um **teste de autenticação preventivo**.
 Antes de disparar as threads em lote, o script busca uma estação ativa e realiza uma tentativa única de logon rápido. Se o AD recusar a credencial por falha de autenticação, o script é **abortado imediatamente**, prevenindo o bloqueio da conta administrativa.
@@ -175,6 +178,16 @@ Dois relatórios são exportados no final de cada processo (utilizando `;` como 
 3. **Inventário Consolidado (Exclusivo do Inventário):**  
    `inventario_geral_[timestamp].csv`
    * Colunas: `Computador`, `Status`, `IP`, `Sistema_Operacional`, `Espaco_Livre`, `Usuario_Logado`, `Data_Coleta`
+
+4. **Log de Auditoria da Console Web (`logs/auditoria_painel.log`):**  
+   Registra todas as ações interativas efetuadas pelos técnicos na interface gráfica, incluindo logs de login, logout, encerramento de sessão por inatividade (Auto-timeout) e execuções de ferramentas de suporte e deploys em lote.
+
+   *Exemplo de entrada:*
+   ```text
+   [2026-06-19 08:30:15] Operador: a1234 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+   [2026-06-19 08:45:00] Operador: a1234 | Ação: Suporte - Reiniciar Spooler de Impressão | Detalhe: Computador Alvo: HSJ1024
+   [2026-06-19 09:00:10] Operador: a1234 | Ação: Timeout | Detalhe: Sessão encerrada por inatividade.
+   ```
 
 ---
 

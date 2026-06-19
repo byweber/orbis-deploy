@@ -252,11 +252,33 @@ if "autenticado" not in st.session_state:
     st.session_state.ad_user = ""
     st.session_state.ad_pass_enc = ""
     st.session_state.ad_domain = DOMINIO
+    st.session_state.uploader_key = 0
+
+# --- AUTO-TIMEOUT CHECK ---
+TIMEOUT_INATIVIDADE = 900  # 15 minutos em segundos
+excedeu_timeout = False
+
+if st.session_state.autenticado:
+    import time
+    agora = time.time()
+    if "ultimo_acesso" in st.session_state:
+        tempo_inativo = agora - st.session_state.ultimo_acesso
+        if tempo_inativo > TIMEOUT_INATIVIDADE:
+            from lib.auditoria import registrar_auditoria_painel
+            registrar_auditoria_painel(st.session_state.ad_user, "Timeout", "Sessão encerrada por inatividade.")
+            st.session_state.autenticado = False
+            st.session_state.ad_user = ""
+            st.session_state.ad_pass_enc = ""
+            excedeu_timeout = True
+    if not excedeu_timeout:
+        st.session_state.ultimo_acesso = agora
 
 if not st.session_state.autenticado:
     # Renderizar tela de login centralizada e bonita
     col_login_l, col_login_c, col_login_r = st.columns([1, 2, 1])
     with col_login_c:
+        if excedeu_timeout:
+            st.warning("⚠️ Sua sessão expirou por inatividade de 15 minutos. Por favor, faça login novamente.")
         st.markdown("<br><br>", unsafe_allow_html=True)
         st.markdown("""
         <div style="background-color: #FFFFFF; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); border-top: 5px solid #003865; text-align: center;">
@@ -319,6 +341,8 @@ if not st.session_state.autenticado:
                                             st.session_state.ad_pass_enc = encrypt_pass(log_pass)
                                             st.session_state.ad_domain = log_domain
                                             st.success("✅ Autenticado com sucesso! Carregando console...")
+                                            from lib.auditoria import registrar_auditoria_painel
+                                            registrar_auditoria_painel(log_user, "Autenticação", "Logon efetuado com sucesso na console web.")
                                             st.rerun()
                                     else:
                                         st.error("❌ Acesso negado: Usuário ou senha incorretos para o domínio informado.")
@@ -347,6 +371,8 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("---")
     if st.button("🚪 Encerrar Sessão", key="btn_logout", use_container_width=True):
+        from lib.auditoria import registrar_auditoria_painel
+        registrar_auditoria_painel(st.session_state.ad_user, "Logout", "Sessão encerrada voluntariamente pelo operador.")
         st.session_state.autenticado = False
         st.session_state.ad_user = ""
         st.session_state.ad_pass_enc = ""
@@ -502,6 +528,8 @@ with aba_painel:
                 # Inicializa o Auditor
                 auditor = Auditoria(nome_processo=nome_processo)
                 st.success(f"Log do processo iniciado em: `{auditor.arquivo_log}`")
+                from lib.auditoria import registrar_auditoria_painel
+                registrar_auditoria_painel(usuario, f"Execução em Lote - {rotina}", f"Iniciou a rotina em {len(computadores)} alvos. Log: {auditor.arquivo_log.name}")
                 
                 # Executa Ping Sweep se a opção estiver marcada
                 computadores_online = []
@@ -835,7 +863,8 @@ with aba_atalhos:
     uploaded_files = st.file_uploader(
         "Selecione arquivos de atalhos",
         type=["url", "lnk"],
-        accept_multiple_files=True
+        accept_multiple_files=True,
+        key=f"shortcut_uploader_{st.session_state.uploader_key}"
     )
     
     if uploaded_files:
@@ -843,6 +872,7 @@ with aba_atalhos:
             target_path = PASTA_ATALHOS / uploaded_file.name
             with open(target_path, "wb") as f:
                 f.write(uploaded_file.getbuffer())
+        st.session_state.uploader_key += 1
         st.success("Upload concluído com sucesso!")
         st.rerun()
         
@@ -1005,7 +1035,8 @@ with aba_suporte:
             "Reiniciar Spooler de Impressão",
             "Forçar Encerramento de Processo (Taskkill)",
             "Enviar Comando de Reboot (Reiniciar)",
-            "Instalar CentBrowser & SoulMV (Remoto)"
+            "Instalar CentBrowser & SoulMV (Remoto)",
+            "Esvaziar Cache do CentBrowser (Forçado)"
         ],
         key="suporte_action_select"
     )
@@ -1014,6 +1045,7 @@ with aba_suporte:
     campo_executavel = ""
     reboot_confirmado = False
     install_confirmado = False
+    cache_confirmado = False
     
     if acao_suporte == "Forçar Encerramento de Processo (Taskkill)":
         campo_executavel = st.text_input(
@@ -1035,6 +1067,13 @@ with aba_suporte:
             key="suporte_install_confirm"
         )
         st.info("Nota: O instalador será enviado via SMB para a pasta Temp da estação e executado silenciosamente via WinRM. Esse processo consome recursos do compartilhamento de rede local.")
+    elif acao_suporte == "Esvaziar Cache do CentBrowser (Forçado)":
+        cache_confirmado = st.checkbox(
+            "⚠️ Confirmo que desejo encerrar os processos ativos do CentBrowser/Chrome e esvaziar todo o cache do navegador na máquina remota, ciente de que isso desconectará o usuário logado.",
+            value=False,
+            key="suporte_cache_confirm"
+        )
+        st.info("Nota: Esta ação encerrará forçadamente o navegador nas sessões de usuário ativas e removerá todos os diretórios de cache recursivamente.")
         
     if st.button("⚡ Executar Ação Remota", key="btn_run_suporte", type="primary"):
         if not computador_alvo:
@@ -1047,6 +1086,8 @@ with aba_suporte:
             st.error("Por favor, marque a caixa de confirmação para reiniciar o computador remoto.")
         elif acao_suporte == "Instalar CentBrowser & SoulMV (Remoto)" and not install_confirmado:
             st.error("Por favor, marque a caixa de confirmação para iniciar a instalação do navegador.")
+        elif acao_suporte == "Esvaziar Cache do CentBrowser (Forçado)" and not cache_confirmado:
+            st.error("Por favor, marque a caixa de confirmação para forçar o esvaziamento do cache.")
         else:
             with st.spinner(f"Conectando a {computador_alvo} e executando comando remoto..."):
                 # 1. Verifica conectividade básica via ping
@@ -1108,6 +1149,40 @@ with aba_suporte:
                         ps_script = """
                         Restart-Computer -Force -Confirm:$false
                         "Comando de reinicialização (Reboot) enviado com sucesso!"
+                        """
+                    elif acao_suporte == "Esvaziar Cache do CentBrowser (Forçado)":
+                        ps_script = """
+                        $ErrorActionPreference = 'Stop'
+                        try {
+                            $procs = Get-Process -Name "chrome", "centbrowser" -ErrorAction SilentlyContinue
+                            $killed = $false
+                            if ($procs) {
+                                Stop-Process -Name "chrome", "centbrowser" -Force -ErrorAction SilentlyContinue
+                                Start-Sleep -m 500
+                                $killed = $true
+                            }
+                            $userPaths = Get-ChildItem -Path "C:\\Users" -Directory -ErrorAction SilentlyContinue
+                            $cleanedCount = 0
+                            foreach ($u in $userPaths) {
+                                $centPath = Join-Path $u.FullName "AppData\\Local\\CentBrowser\\User Data"
+                                if (Test-Path $centPath) {
+                                    $cachePaths = Get-ChildItem -Path $centPath -Recurse -Directory -Filter "*Cache*" -ErrorAction SilentlyContinue
+                                    foreach ($cp in $cachePaths) {
+                                        if (Test-Path $cp.FullName) {
+                                            Remove-Item -Path "$($cp.FullName)\\*" -Recurse -Force -ErrorAction SilentlyContinue
+                                            $cleanedCount++
+                                        }
+                                    }
+                                }
+                            }
+                            $msg = "Esvaziamento do cache concluído com sucesso! $cleanedCount pastas de cache limpas."
+                            if ($killed) {
+                                $msg = "Processos ativos do navegador encerrados. " + $msg
+                            }
+                            $msg
+                        } catch {
+                            Write-Error $_.Exception.Message
+                        }
                         """
                     elif acao_suporte == "Instalar CentBrowser & SoulMV (Remoto)":
                         prosseguir = False
@@ -1176,6 +1251,8 @@ with aba_suporte:
                             prosseguir_exec = False
                             
                     if prosseguir_exec:
+                        from lib.auditoria import registrar_auditoria_painel
+                        registrar_auditoria_painel(usuario, f"Suporte - {acao_suporte}", f"Computador Alvo: {computador_alvo}")
                         try:
                             client = Client(
                                 computador_alvo,
