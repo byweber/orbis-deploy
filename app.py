@@ -195,6 +195,69 @@ st.markdown("""
         border-left: 3px solid var(--brand-primary);
         padding-left: 10px;
     }
+    /* KPI Cards Estilizados */
+    .kpi-container {
+        display: flex;
+        gap: 15px;
+        margin-bottom: 25px;
+        flex-wrap: wrap;
+    }
+    .kpi-card {
+        flex: 1;
+        min-width: 200px;
+        background-color: var(--bg-card);
+        border: 1px solid #E2E8F0;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 1px 3px rgba(0, 0, 0, 0.05);
+        transition: transform 0.2s ease, box-shadow 0.2s ease;
+    }
+    .kpi-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 6px -1px rgba(0, 0, 0, 0.1), 0 2px 4px -1px rgba(0, 0, 0, 0.06);
+    }
+    .kpi-value {
+        font-family: 'Outfit', sans-serif;
+        font-size: 1.8rem;
+        font-weight: 800;
+        color: var(--brand-primary);
+        line-height: 1.2;
+    }
+    .kpi-label {
+        font-size: 0.85rem;
+        color: #64748B;
+        font-weight: 600;
+        text-transform: uppercase;
+        letter-spacing: 0.05em;
+        margin-top: 4px;
+    }
+    
+    /* Grid de Conectividade (NOC Grid) */
+    .noc-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(130px, 1fr));
+        gap: 10px;
+        margin-top: 15px;
+    }
+    .noc-item {
+        padding: 10px;
+        border-radius: 8px;
+        text-align: center;
+        font-weight: bold;
+        font-size: 0.85rem;
+        box-shadow: 0 1px 2px rgba(0,0,0,0.05);
+        transition: all 0.2s ease;
+    }
+    .noc-online {
+        background-color: #D1FAE5 !important;
+        color: #065F46 !important;
+        border: 1px solid #10B981 !important;
+    }
+    .noc-offline {
+        background-color: #FEE2E2 !important;
+        color: #991B1B !important;
+        border: 1px solid #EF4444 !important;
+    }
 </style>
 """, unsafe_allow_html=True)
 
@@ -354,15 +417,31 @@ if not st.session_state.autenticado:
 # --- SIDEBAR: Credenciais e Parâmetros ---
 with st.sidebar:
     st.image("https://www.joinville.sc.gov.br/wp-content/uploads/2021/09/Logotipo_Prefeitura_SaoJose_vertical_negativo.png", width="stretch")
-    st.markdown("### Autenticação AD")
     
-    usuario = st.text_input("Usuário do Domínio", value=st.session_state.ad_user)
-    senha = st.text_input("Senha", type="password", value=decrypt_pass(st.session_state.ad_pass_enc))
-    if senha:
-        st.session_state.ad_pass_enc = encrypt_pass(senha)
+    usuario = st.session_state.ad_user
+    dominio = st.session_state.ad_domain
+    senha = decrypt_pass(st.session_state.ad_pass_enc)
+    
+    st.markdown("### Sessão Ativa")
+    st.markdown(f"""
+    <div style='background-color: rgba(255, 255, 255, 0.05); border-left: 4px solid #38B6FF; padding: 10px; border-radius: 6px; margin-bottom: 15px;'>
+        <p style='margin: 0; color: #FFFFFF; font-size: 0.9rem;'>👤 <b>Operador:</b> {usuario}</p>
+        <p style='margin: 0; color: #FFFFFF; font-size: 0.9rem;'>🌐 <b>Domínio:</b> {dominio}</p>
+    </div>
+    """, unsafe_allow_html=True)
+    
+    with st.expander("🔑 Alterar Credenciais AD"):
+        usuario_edit = st.text_input("Usuário do Domínio", value=st.session_state.ad_user, key="sb_edit_user")
+        senha_edit = st.text_input("Senha", type="password", value=senha, key="sb_edit_pass")
+        dominio_edit = st.text_input("Domínio AD", value=st.session_state.ad_domain, key="sb_edit_domain")
         
-    dominio = st.text_input("Domínio AD", value=st.session_state.ad_domain)
-    
+        if usuario_edit != st.session_state.ad_user or dominio_edit != st.session_state.ad_domain or (senha_edit and senha_edit != senha):
+            st.session_state.ad_user = usuario_edit
+            st.session_state.ad_domain = dominio_edit
+            if senha_edit:
+                st.session_state.ad_pass_enc = encrypt_pass(senha_edit)
+            st.rerun()
+            
     st.markdown("---")
     st.markdown("### Configurações de Rede")
     threads = st.number_input("Threads Concorrentes", min_value=1, max_value=100, value=MAX_THREADS)
@@ -402,9 +481,28 @@ aba_painel, aba_computadores, aba_limpeza, aba_atalhos, aba_scanner, aba_suporte
 with aba_painel:
     st.markdown("### Painel de Execução")
     
-    # Caixa informativa com estatísticas rápidas
+    # Caixa informativa com estatísticas rápidas e KPI Cards
     total_pcs = len(carregar_computadores())
-    st.info(f"💡 Atualmente, existem **{total_pcs} computadores** listados no arquivo `{ARQUIVO_COMPUTADORES}`.")
+    import os
+    total_shortcuts = len([f for f in os.listdir(PASTA_ATALHOS) if f.lower().endswith(EXTENSOES_ATALHOS)])
+    total_cleanups = len(ITENS_LIMPEZA)
+    
+    st.markdown(f"""
+    <div class='kpi-container'>
+        <div class='kpi-card'>
+            <div class='kpi-value'>🖥️ {total_pcs}</div>
+            <div class='kpi-label'>Máquinas Cadastradas</div>
+        </div>
+        <div class='kpi-card'>
+            <div class='kpi-value'>🔗 {total_shortcuts}</div>
+            <div class='kpi-label'>Atalhos no Repositório</div>
+        </div>
+        <div class='kpi-card'>
+            <div class='kpi-value'>🧹 {total_cleanups}</div>
+            <div class='kpi-label'>Itens para Sanitizar</div>
+        </div>
+    </div>
+    """, unsafe_allow_html=True)
     
     # Expander de Estado de Rede
     with st.expander("📶 Estado de Conectividade da Rede (Ping em Lote)"):
@@ -450,8 +548,24 @@ with aba_painel:
                 m_col2.metric("Estações Offline", f"{offline_count}")
                 m_col3.metric("Disponibilidade", f"{disponibilidade:.1f}%")
                 
-                df_conn = pd.DataFrame(status_connectivity)
-                st.dataframe(df_conn, use_container_width=True)
+                # Grid de Status de Rede (NOC Grid)
+                st.markdown("#### 📶 Painel de Monitoramento (NOC Grid)")
+                busca_noc = st.text_input("🔍 Buscar Estação no Grid", placeholder="Digite o nome ou IP do computador...", key="noc_search_input")
+                
+                computadores_filtrados = status_connectivity
+                if busca_noc:
+                    computadores_filtrados = [x for x in status_connectivity if busca_noc.lower() in x["Computador"].lower() or busca_noc in x["IP"]]
+                
+                if not computadores_filtrados:
+                    st.info("Nenhuma estação corresponde à busca.")
+                else:
+                    grid_html = "<div class='noc-grid'>"
+                    for item in computadores_filtrados:
+                        status_class = "noc-online" if "ONLINE" in item["Status"] else "noc-offline"
+                        status_label = "ON" if "ONLINE" in item["Status"] else "OFF"
+                        grid_html += f"<div class='noc-item {status_class}'>{item['Computador']}<br><span style='font-size:0.7rem; font-weight:normal; opacity:0.85;'>{item['IP']} ({status_label})</span></div>"
+                    grid_html += "</div>"
+                    st.markdown(grid_html, unsafe_allow_html=True)
                 
     col_acoes, col_pre_flight = st.columns([2, 1])
     
