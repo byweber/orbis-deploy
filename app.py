@@ -7,7 +7,6 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 import json
 import pandas as pd
 import streamlit as st
-from pypsrp.client import Client
 
 # Configura o layout e título da página (Tema Premium)
 st.set_page_config(
@@ -270,7 +269,6 @@ from config import (
     PASTA_ATALHOS,
     PASTA_RELATORIOS,
     PASTA_LOGS,
-    ITENS_LIMPEZA,
     EXTENSOES_ATALHOS,
     ARQUIVO_COMPUTADORES,
     SERVIDOR_APLICATIVOS,
@@ -283,6 +281,7 @@ from lib.credenciais import obter_credenciais
 from lib.auditoria import Auditoria, registrar_auditoria_painel
 from lib.tradutor import traduzir_erro
 from lib.analytics import obter_dados_tendencia
+from lib.winrm import criar_client_winrm
 
 # Importação direta das funções de processamento
 from deploy_atalhos import deploy_para_computador
@@ -424,17 +423,18 @@ with st.sidebar:
     usuario = st.session_state.ad_user
     dominio = st.session_state.ad_domain
     senha = decrypt_pass(st.session_state.ad_pass_enc)
-    
-    st.markdown("### Sessão Ativa")
+
     st.markdown(f"""
-    <div style='background-color: rgba(255, 255, 255, 0.05); border-left: 4px solid #38B6FF; padding: 10px; border-radius: 6px; margin-bottom: 15px;'>
-        <p style='margin: 0; color: #FFFFFF; font-size: 0.9rem;'>👤 <b>Operador:</b> {usuario}</p>
-        <p style='margin: 0; color: #FFFFFF; font-size: 0.9rem;'>🌐 <b>Domínio:</b> {dominio}</p>
+    <div style='background-color: rgba(255,255,255,0.06); border-left: 4px solid #38B6FF;
+                padding: 10px 14px; border-radius: 8px; margin: 8px 0 16px 0;'>
+        <p style='margin:0; color:#FFFFFF; font-size:0.85rem; opacity:0.7;'>SESSÃO ATIVA</p>
+        <p style='margin:4px 0 0 0; color:#FFFFFF; font-size:1rem; font-weight:700;'>👤 {usuario}</p>
+        <p style='margin:2px 0 0 0; color:#94A3B8; font-size:0.82rem;'>🌐 {dominio}</p>
     </div>
     """, unsafe_allow_html=True)
-    
-    with st.expander("🔑 Alterar Credenciais AD"):
-        usuario_edit = st.text_input("Usuário do Domínio", value=st.session_state.ad_user, key="sb_edit_user")
+
+    with st.expander("✏️ Trocar credenciais"):
+        usuario_edit = st.text_input("Usuário", value=st.session_state.ad_user, key="sb_edit_user")
         senha_edit = st.text_input("Senha", type="password", value=senha, key="sb_edit_pass")
         dominio_edit = st.text_input("Domínio AD", value=st.session_state.ad_domain, key="sb_edit_domain")
         
@@ -444,15 +444,14 @@ with st.sidebar:
             if senha_edit:
                 st.session_state.ad_pass_enc = encrypt_pass(senha_edit)
             st.rerun()
-            
+
     st.markdown("---")
-    st.markdown("### Configurações de Rede")
-    threads = st.number_input("Threads Concorrentes", min_value=1, max_value=100, value=MAX_THREADS)
-    timeout_ping = st.number_input("Timeout Ping (s)", min_value=1, max_value=5, value=1)
-    
+    st.markdown("<p style='color:#94A3B8; font-size:0.78rem; text-transform:uppercase; letter-spacing:.06em; margin-bottom:6px;'>Desempenho</p>", unsafe_allow_html=True)
+    threads = st.number_input("Threads simultâneas", min_value=1, max_value=100, value=MAX_THREADS, help="Quanto mais alto, mais rápido — mas exige mais recursos de rede.")
+    timeout_ping = st.number_input("Timeout de ping (s)", min_value=1, max_value=5, value=1, help="1s é ideal para redes locais.")
+
     st.markdown("---")
-    st.markdown("---")
-    if st.button("🚪 Encerrar Sessão", key="btn_logout", use_container_width=True):
+    if st.button("🚪 Sair", key="btn_logout", use_container_width=True):
         registrar_auditoria_painel(st.session_state.ad_user, "Logout", "Sessão encerrada voluntariamente pelo operador.")
         st.session_state.autenticado = False
         st.session_state.ad_user = ""
@@ -460,7 +459,14 @@ with st.sidebar:
         st.rerun()
 
     st.markdown(
-        f"<div class='sidebar-footer'><b>{PROJETO} v{VERSAO}</b><br>Hospital Municipal São José</div>",
+        f"<div style='margin-top:20px; font-size:0.8rem; color:#64748B; line-height:1.4;'>"
+        f"<b>{PROJETO} v{VERSAO}</b><br><br>"
+        f"<b>Produto criado por:</b><br>"
+        f"Hospital Municipal São José<br>"
+        f"Área de Tecnologia da Informação<br>"
+        f"Lucas de Souza Weber<br>"
+        f"@2026"
+        f"</div>",
         unsafe_allow_html=True
     )
 
@@ -468,20 +474,18 @@ with st.sidebar:
 st.markdown(f"<h1 class='main-title'>{PROJETO}</h1>", unsafe_allow_html=True)
 st.markdown("<p class='subtitle'>Console Web de Automação de Infraestrutura e Gestão de Terminais</p>", unsafe_allow_html=True)
 
-# Abas de Navegação do Painel
-aba_painel, aba_computadores, aba_limpeza, aba_atalhos, aba_scanner, aba_suporte, aba_historico = st.tabs([
-    "⚡ Executar Tarefas",
-    "🖥️ Lista de Computadores",
-    "🧹 Regras de Limpeza",
-    "🔗 Gerenciador de Atalhos",
-    "🔍 Scanner de Rede",
-    "🛠️ Ferramentas de Suporte",
-    "📊 Histórico de Relatórios"
+# Navegação principal do painel
+aba_painel, aba_estacoes, aba_configuracao, aba_suporte, aba_historico = st.tabs([
+    "⚡ Operações",
+    "🖥️ Estações",
+    "⚙️ Configurações",
+    "🛠️ Suporte",
+    "📊 Histórico"
 ])
 
 # --- ABA 1: PAINEL DE CONTROLE / EXECUÇÃO ---
 with aba_painel:
-    st.markdown("### Painel de Execução")
+    st.markdown("### ⚡ Painel de Operações")
     
     # Caixa informativa com estatísticas rápidas e KPI Cards
     total_pcs = len(carregar_computadores())
@@ -587,44 +591,42 @@ with aba_painel:
     
     with col_acoes:
         rotina = st.selectbox(
-            "Selecione a Rotina Operacional",
+            "O que deseja executar?",
             [
-                "Deploy de Atalhos (atalhos/ -> Desktop Público)",
-                "Limpeza e Sanitização (limpeza.txt)",
-                "Limpeza de Pastas Temporárias (AppData\\Local\\Temp)",
-                "Coleta de Inventário Geral (WinRM/WMI)"
+                "Deploy de Atalhos → Desktop Público",
+                "Limpeza e Sanitação (limpeza.txt)",
+                "Limpar pastas temporárias (AppData/Temp)",
+                "Coletar Inventário das Estações"
             ]
         )
     
     with col_pre_flight:
-        check_confirmacao = st.checkbox("Ignorar Pre-flight (Login Teste)", value=False)
-        check_filtrar_online = st.checkbox("Filtrar apenas Online (Ping Sweep)", value=True, help="Executa ping prévio em paralelo e ignora os hosts offline do processamento em lote, economizando tempo de execução.")
+        check_confirmacao = st.checkbox(
+            "Pular verificação prévia",
+            value=False,
+            help="Normalmente o sistema testa as credenciais numa estação antes de disparar o lote. Marque para pular este passo."
+        )
+        check_filtrar_online = st.checkbox(
+            "Ignorar estações offline",
+            value=True,
+            help="Recomendado: faz um ping rápido antes e processa apenas as estações que estão respondendo."
+        )
 
-    # Confirmação obrigatória antes de execução em lote (#9)
+    # Confirmação antes de disparo em lote
     st.markdown("---")
     import re as _re
-    _nome_rotina_curta = rotina.split("(")[0].strip()
+    _nome_rotina_curta = rotina.split("→")[0].split("(")[0].strip()
     _total_pcs_lote = len(carregar_computadores())
-    st.markdown(
-        f"""
-        <div style='background:#FEF3C7; border-left:4px solid #F59E0B; padding:12px 16px; border-radius:8px; margin-bottom:10px;'>
-        <b>⚠️ Confirmação Obrigatória</b> — Rotina: <b>{_nome_rotina_curta}</b> &nbsp;|&nbsp;
-        Alvos cadastrados: <b>{_total_pcs_lote} estações</b><br>
-        <span style='font-size:0.9rem; color:#92400E;'>Digite <code>CONFIRMAR</code> no campo abaixo para habilitar o botão de disparo.</span>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
-    _confirm_input = st.text_input(
-        "Confirmação de execução em lote",
-        placeholder="Digite CONFIRMAR para prosseguir",
+
+    _lote_habilitado = st.checkbox(
+        f"✅ Confirmo: executar **{_nome_rotina_curta}** nas **{_total_pcs_lote} estações** cadastradas",
+        value=False,
         key=f"confirm_lote_{st.session_state.confirm_lote_key}",
-        label_visibility="collapsed",
     )
-    _lote_habilitado = _confirm_input.strip().upper() == "CONFIRMAR"
 
     # Botão de disparo
-    if st.button("🚀 Iniciar Processamento em Lote", type="primary", disabled=not _lote_habilitado):
+    btn_label = f"▶ Iniciar em {_total_pcs_lote} estações" if _total_pcs_lote else "▶ Iniciar"
+    if st.button(btn_label, type="primary", disabled=not _lote_habilitado, use_container_width=True):
         if not usuario or not senha:
             st.error("Por favor, preencha as credenciais no painel lateral esquerdo.")
         else:
@@ -669,13 +671,13 @@ with aba_painel:
                         if arq.lower().endswith(EXTENSOES_ATALHOS)
                     ]
                     if not arquivos_deploy:
-                        st.error("Nenhum atalho encontrado na pasta 'atalhos/'. Adicione atalhos na aba correspondente.")
+                        st.error("Nenhum atalho encontrado na pasta 'atalhos/'. Adicione atalhos na aba Configurações.")
                         st.stop()
-                elif "Limpeza e Sanitização" in rotina:
+                elif "Limpeza e Sanit" in rotina:
                     nome_processo = "limpeza"
-                elif "Limpeza de Pastas Temporárias" in rotina:
+                elif "temporár" in rotina.lower():
                     nome_processo = "limpar_temp"
-                elif "Coleta de Inventário" in rotina:
+                elif "Invent" in rotina:
                     nome_processo = "inventario"
                 
                 # Inicializa o Auditor
@@ -738,8 +740,7 @@ with aba_painel:
                         for arq in arquivos_deploy:
                             auditor.adicionar_detalhe(pc, objeto=arq, tipo="ATALHO", resultado="OFFLINE")
                     elif nome_processo == "limpeza":
-                        from config import ITENS_LIMPEZA
-                        for item in ITENS_LIMPEZA:
+                        for item in carregar_itens_limpeza():
                             auditor.adicionar_detalhe(pc, objeto=item, tipo="LIMPEZA", resultado="OFFLINE")
                     elif nome_processo == "limpar_temp":
                         auditor.adicionar_detalhe(pc, objeto="AppData\\Local\\Temp", tipo="LIMPEZA_TEMP", resultado="OFFLINE")
@@ -954,82 +955,86 @@ with aba_painel:
                 else:
                     st.error("❌ OFFLINE - O host não respondeu ao ping. Verifique se o equipamento está ligado ou se há restrição de roteamento.")
 
-# --- ABA 2: LISTA DE COMPUTADORES ---
-with aba_computadores:
-    st.markdown("### Configuração da Lista de Destinos (`computadores.txt`)")
-    st.write("Adicione um hostname ou endereço IP por linha. Linhas iniciadas com `#` ou em branco serão ignoradas pelo sistema.")
-    
-    computadores_txt_path = Path(ARQUIVO_COMPUTADORES)
-    
-    if not computadores_txt_path.exists():
-        computadores_txt_path.write_text("# Estações\n", encoding="utf-8")
-        
-    conteudo_pcs = computadores_txt_path.read_text(encoding="utf-8")
-    
-    novo_conteudo_pcs = st.text_area(
-        "Edição do Arquivo computadores.txt",
-        value=conteudo_pcs,
-        height=350,
-        help="Altere e salve a lista de alvos de automação"
-    )
-    
-    if st.button("💾 Salvar computadores.txt", key="save_pcs"):
-        import re as _re_pcs
-        linhas_brutas = novo_conteudo_pcs.splitlines()
-        invalidas = []
-        for i, linha in enumerate(linhas_brutas, 1):
-            linha_limpa = linha.strip()
-            # Ignora comentários e linhas vazias
-            if not linha_limpa or linha_limpa.startswith("#"):
-                continue
-            # Valida: hostname (letras, números, hífen, ponto) ou IP v4
-            if not _re_pcs.match(r'^[\w][\w\-\.]{1,62}$', linha_limpa):
-                invalidas.append(f"Linha {i}: `{linha_limpa}`")
+# --- ABA 2: ESTAÇÕES (Lista + Scanner) ---
+with aba_estacoes:
+    sub_lista, sub_scanner = st.tabs(["📋 Lista de Estações", "🔍 Descoberta de Rede"])
 
-        if invalidas:
-            st.error(
-                "**❌ Formato inválido detectado. Corrija antes de salvar:**\n\n"
-                + "\n".join(invalidas)
-                + "\n\n_Hostnames válidos: letras, números, hífens e pontos (ex: `HSJ1008DW`, `192.168.10.5`)._"
-            )
-        else:
+    with sub_lista:
+        st.markdown("### 🖥️ Lista de Estações Cadastradas")
+        st.write("Adicione um hostname ou IP por linha. Linhas com `#` e linhas em branco são ignoradas.")
+
+        computadores_txt_path = Path(ARQUIVO_COMPUTADORES)
+
+        if not computadores_txt_path.exists():
+            computadores_txt_path.write_text("# Estações\n", encoding="utf-8")
+
+        conteudo_pcs = computadores_txt_path.read_text(encoding="utf-8")
+
+        novo_conteudo_pcs = st.text_area(
+            "Lista de estações (computadores.txt)",
+            value=conteudo_pcs,
+            height=380,
+            help="Um hostname ou IP por linha. Linhas com # são comentários."
+        )
+
+        if st.button("💾 Salvar lista", key="save_pcs"):
+            import re as _re_pcs
+            linhas_brutas = novo_conteudo_pcs.splitlines()
+            invalidas = []
+            for i, linha in enumerate(linhas_brutas, 1):
+                linha_limpa = linha.strip()
+                if not linha_limpa or linha_limpa.startswith("#"):
+                    continue
+                if not _re_pcs.match(r'^[\w][\w\-\.]{1,62}$', linha_limpa):
+                    invalidas.append(f"Linha {i}: `{linha_limpa}`")
+
+            if invalidas:
+                st.error(
+                    "**❌ Formato inválido. Corrija antes de salvar:**\n\n"
+                    + "\n".join(invalidas)
+                    + "\n\n_Ex. válidos: `HSJ1008DW`, `192.168.10.5`_"
+                )
+            else:
+                try:
+                    computadores_txt_path.write_text(novo_conteudo_pcs, encoding="utf-8")
+                    ativos = len([l for l in linhas_brutas if l.strip() and not l.strip().startswith('#')])
+                    st.success(f"✅ Lista salva! {ativos} estações ativas.")
+                    st.rerun()
+                except Exception as e:
+                    st.error(f"Erro ao salvar: {e}")
+
+# --- ABA 3: CONFIGURAÇÕES (Limpeza + Atalhos) ---
+with aba_configuracao:
+    sub_limpeza, sub_atalhos = st.tabs(["🧹 Regras de Limpeza", "🔗 Atalhos de Deploy"])
+
+    with sub_limpeza:
+        st.markdown("### 🧹 Itens para Limpeza (`limpeza.txt`)")
+        st.write("Liste aqui os arquivos e pastas obsoletas que devem ser removidos das estações. Caminhos relativos ao `C$` — um item por linha.")
+
+        limpeza_txt_path = Path("limpeza.txt")
+
+        if not limpeza_txt_path.exists():
+            limpeza_txt_path.write_text("# Arquivos e pastas obsoletos\n", encoding="utf-8")
+
+        conteudo_limpeza = limpeza_txt_path.read_text(encoding="utf-8")
+
+        novo_conteudo_limpeza = st.text_area(
+            "Regras de limpeza (limpeza.txt)",
+            value=conteudo_limpeza,
+            height=380,
+            help="Um caminho por linha (relativo ao C$). Ex: Users/Public/Desktop/atalho.lnk"
+        )
+
+        if st.button("💾 Salvar regras", key="save_limpeza"):
             try:
-                computadores_txt_path.write_text(novo_conteudo_pcs, encoding="utf-8")
-                st.success(f"✅ Lista salva! {len([l for l in linhas_brutas if l.strip() and not l.strip().startswith('#')])} computadores ativos.")
-                st.rerun()
+                limpeza_txt_path.write_text(novo_conteudo_limpeza, encoding="utf-8")
+                st.success("✅ Regras de limpeza salvas!")
             except Exception as e:
                 st.error(f"Erro ao salvar: {e}")
 
-# --- ABA 3: REGRAS DE LIMPEZA ---
-with aba_limpeza:
-    st.markdown("### Itens Configurados para Exclusão (`limpeza.txt`)")
-    st.write("Defina quais arquivos (com extensões) e diretórios (caminhos relativos ao C$) devem ser excluídos das estações.")
-    
-    limpeza_txt_path = Path("limpeza.txt")
-    
-    if not limpeza_txt_path.exists():
-        limpeza_txt_path.write_text("# Arquivos e pastas obsoletos\n", encoding="utf-8")
-        
-    conteudo_limpeza = limpeza_txt_path.read_text(encoding="utf-8")
-    
-    novo_conteudo_limpeza = st.text_area(
-        "Edição do Arquivo limpeza.txt",
-        value=conteudo_limpeza,
-        height=350,
-        help="Altere e salve a lista de alvos de exclusão"
-    )
-    
-    if st.button("💾 Salvar limpeza.txt", key="save_limpeza"):
-        try:
-            limpeza_txt_path.write_text(novo_conteudo_limpeza, encoding="utf-8")
-            st.success("Lista de limpeza atualizada com sucesso!")
-        except Exception as e:
-            st.error(f"Erro ao salvar: {e}")
-
-# --- ABA 4: GERENCIADOR DE ATALHOS ---
-with aba_atalhos:
-    st.markdown("### Repositório de Atalhos (`atalhos/`)")
-    st.write("Faça upload de novos atalhos (`.lnk` ou `.url`) para serem implantados de forma pública nas estações.")
+    with sub_atalhos:
+        st.markdown("### 🔗 Repositório de Atalhos")
+        st.write("Faça upload dos atalhos (`.lnk` ou `.url`) que serão copiados para o **Desktop Público** das estações.")
     
     # Upload de atalhos
     uploaded_files = st.file_uploader(
@@ -1069,116 +1074,112 @@ with aba_atalhos:
                 st.warning(f"Atalho {atalho} removido.")
                 st.rerun()
 
-# --- ABA 5: SCANNER DE REDE ---
-with aba_scanner:
-    st.markdown("### Scanner de Rede (Descoberta Automática de Terminais)")
-    st.write("Identifique estações Windows ativas na rede local (porta 445/SMB aberta) para importação simplificada.")
-    
-    # Detecção automática da subrede local do servidor para comodidade do usuário
-    import socket
-    try:
-        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-        s.connect(("8.8.8.8", 80))
-        ip_local = s.getsockname()[0]
-        s.close()
-        octetos = ip_local.split(".")
-        default_range = f"{octetos[0]}.{octetos[1]}.{octetos[2]}.1-254"
-    except Exception:
-        default_range = "192.168.1.1-254"
-        
-    faixa_ip = st.text_input(
-        "Faixa de IPs / Subrede CIDR",
-        value=default_range,
-        help="Ex: 192.168.1.0/24 (CIDR) ou 192.168.1.10-50 (faixa com hífen)"
-    )
-    
-    col_t, col_w = st.columns(2)
-    timeout_scan = col_t.slider(
-        "Timeout por Host (s)",
-        min_value=0.1,
-        max_value=2.0,
-        value=0.4,
-        step=0.1,
-        help="Valores baixos (0.3s-0.5s) são recomendados para redes locais rápidas."
-    )
-    workers_scan = col_w.number_input(
-        "Threads Concorrentes",
-        min_value=10,
-        max_value=200,
-        value=100,
-        step=10,
-        help="Número de conexões paralelas."
-    )
-    
-    # Inicializa estado do scanner se não existir
-    if "scanner_resultados" not in st.session_state:
-        st.session_state.scanner_resultados = None
-    
-    if st.button("🔍 Iniciar Varredura de Rede", key="run_scanner", type="primary"):
-        with st.spinner("Varrendo a subrede especificada... Por favor, aguarde."):
-            try:
-                hosts_descobertos = escanear_rede(faixa_ip, timeout=timeout_scan, max_workers=int(workers_scan))
-                st.session_state.scanner_resultados = hosts_descobertos
-            except Exception as e:
-                st.error(f"Erro durante a varredura: {e}")
-                st.session_state.scanner_resultados = None
-                
-    if st.session_state.scanner_resultados is not None:
-        hosts_descobertos = st.session_state.scanner_resultados
-        if not hosts_descobertos:
-            st.info("Nenhum terminal ativo com porta SMB (445) aberta foi localizado na faixa informada.")
-            if st.button("Limpar Resultados"):
-                st.session_state.scanner_resultados = None
-                st.rerun()
-        else:
-            st.success(f"Varredura concluída! Encontrado(s) {len(hosts_descobertos)} terminal(is) ativo(s).")
-            
-            # Cria tabela para visualização
-            df_descobertos = pd.DataFrame(hosts_descobertos)
-            st.dataframe(df_descobertos, use_container_width=True)
-            
-            # Permite selecionar quais computadores adicionar
-            opcoes_importar = []
-            for h in hosts_descobertos:
-                nome_amigavel = h["hostname"] if h["hostname"] != "Não resolvido" else h["ip"]
-                opcoes_importar.append(nome_amigavel)
-                
-            pcs_para_adicionar = st.multiselect(
-                "Selecione quais estações deseja importar para o arquivo oficial:",
-                options=opcoes_importar,
-                default=opcoes_importar
-            )
-            
-            col_imp, col_limp = st.columns([1, 1])
-            if col_imp.button("➕ Importar Selecionados para computadores.txt", key="import_pcs_btn", type="primary"):
-                computadores_txt_path = Path(ARQUIVO_COMPUTADORES)
-                if not computadores_txt_path.exists():
-                    computadores_txt_path.write_text("# Estações\n", encoding="utf-8")
-                    
-                linhas_existentes = [l.strip() for l in computadores_txt_path.read_text(encoding="utf-8").splitlines()]
-                ativos_existentes = {l.split("#")[0].strip().upper() for l in linhas_existentes if l.strip() and not l.strip().startswith("#")}
-                
-                adicionados = []
-                with open(computadores_txt_path, "a", encoding="utf-8") as f:
-                    if linhas_existentes and linhas_existentes[-1].strip():
-                        f.write("\n")
-                    for pc in pcs_para_adicionar:
-                        if pc.upper() not in ativos_existentes:
-                            f.write(f"{pc}\n")
-                            adicionados.append(pc)
-                            
-                if adicionados:
-                    st.success(f"Sucesso! Adicionado(s) {len(adicionados)} novo(s) terminal(is) à lista.")
-                    st.toast(f"Importados: {', '.join(adicionados)}")
+    with sub_scanner:
+        st.markdown("### 🔍 Descoberta Automática de Estações")
+        st.write("Varre a rede local em busca de terminais Windows ativos (porta SMB 445) e permite importá-los diretamente para a lista.")
+
+        # Detecta a subrede local automaticamente
+        import socket
+        try:
+            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+            s.connect(("8.8.8.8", 80))
+            ip_local = s.getsockname()[0]
+            s.close()
+            octetos = ip_local.split(".")
+            default_range = f"{octetos[0]}.{octetos[1]}.{octetos[2]}.1-254"
+        except Exception:
+            default_range = "192.168.1.1-254"
+
+        faixa_ip = st.text_input(
+            "Faixa de IPs ou subrede CIDR",
+            value=default_range,
+            help="Ex: 192.168.1.0/24 ou 192.168.1.10-50"
+        )
+
+        col_t, col_w = st.columns(2)
+        timeout_scan = col_t.slider(
+            "Timeout por host (s)",
+            min_value=0.1,
+            max_value=2.0,
+            value=0.4,
+            step=0.1,
+            help="0.3s–0.5s é ideal para redes locais."
+        )
+        workers_scan = col_w.number_input(
+            "Conexões simultâneas",
+            min_value=10,
+            max_value=200,
+            value=100,
+            step=10,
+            help="Mais conexões = mais rápido."
+        )
+
+        if "scanner_resultados" not in st.session_state:
+            st.session_state.scanner_resultados = None
+
+        if st.button("🔍 Varrer Rede Agora", key="run_scanner", type="primary", use_container_width=True):
+            with st.spinner("Varrendo a subrede... Por favor, aguarde."):
+                try:
+                    hosts_descobertos = escanear_rede(faixa_ip, timeout=timeout_scan, max_workers=int(workers_scan))
+                    st.session_state.scanner_resultados = hosts_descobertos
+                except Exception as e:
+                    st.error(f"Erro durante a varredura: {e}")
                     st.session_state.scanner_resultados = None
-                    time.sleep(1.5)
+
+        if st.session_state.scanner_resultados is not None:
+            hosts_descobertos = st.session_state.scanner_resultados
+            if not hosts_descobertos:
+                st.info("Nenhum terminal com porta SMB (445) aberta foi localizado na faixa informada.")
+                if st.button("Limpar Resultados"):
+                    st.session_state.scanner_resultados = None
                     st.rerun()
-                else:
-                    st.info("Todos os terminais selecionados já constavam na lista.")
-                    
-            if col_limp.button("🗑️ Descartar Resultados", key="discard_scan_btn"):
-                st.session_state.scanner_resultados = None
-                st.rerun()
+            else:
+                st.success(f"✅ Varredura concluída! {len(hosts_descobertos)} terminal(is) encontrado(s).")
+
+                df_descobertos = pd.DataFrame(hosts_descobertos)
+                st.dataframe(df_descobertos, use_container_width=True)
+
+                opcoes_importar = []
+                for h in hosts_descobertos:
+                    nome_amigavel = h["hostname"] if h["hostname"] != "Não resolvido" else h["ip"]
+                    opcoes_importar.append(nome_amigavel)
+
+                pcs_para_adicionar = st.multiselect(
+                    "Selecione as estações para importar:",
+                    options=opcoes_importar,
+                    default=opcoes_importar
+                )
+
+                col_imp, col_limp = st.columns([1, 1])
+                if col_imp.button("➕ Importar para a lista", key="import_pcs_btn", type="primary"):
+                    computadores_txt_path = Path(ARQUIVO_COMPUTADORES)
+                    if not computadores_txt_path.exists():
+                        computadores_txt_path.write_text("# Estações\n", encoding="utf-8")
+
+                    linhas_existentes = [l.strip() for l in computadores_txt_path.read_text(encoding="utf-8").splitlines()]
+                    ativos_existentes = {l.split("#")[0].strip().upper() for l in linhas_existentes if l.strip() and not l.strip().startswith("#")}
+
+                    adicionados = []
+                    with open(computadores_txt_path, "a", encoding="utf-8") as f:
+                        if linhas_existentes and linhas_existentes[-1].strip():
+                            f.write("\n")
+                        for pc in pcs_para_adicionar:
+                            if pc.upper() not in ativos_existentes:
+                                f.write(f"{pc}\n")
+                                adicionados.append(pc)
+
+                    if adicionados:
+                        st.success(f"✅ {len(adicionados)} estação(ões) adicionada(s) à lista.")
+                        st.toast(f"Importados: {', '.join(adicionados)}")
+                        st.session_state.scanner_resultados = None
+                        time.sleep(1.5)
+                        st.rerun()
+                    else:
+                        st.info("Todas as estações selecionadas já estavam na lista.")
+
+                if col_limp.button("🗑️ Descartar resultados", key="discard_scan_btn"):
+                    st.session_state.scanner_resultados = None
+                    st.rerun()
 
 # --- ABA 6: FERRAMENTAS DE SUPORTE ---
 with aba_suporte:
@@ -1366,11 +1367,10 @@ with aba_suporte:
                             
                             conteudo = caminho_bat_original.read_text(encoding="utf-8", errors="ignore")
 
-                            # SEGURANÇA: A senha não é mais escrita em disco.
-                            # O net use será gerado sem credenciais hard-coded no BAT.
-                            # As credenciais são injetadas como variáveis de ambiente
-                            # pelo WinRM no bloco PowerShell abaixo ($env:NET_USER / $env:NET_PASS).
-                            net_use_cmd = f"net use \\\\{SERVIDOR_APLICATIVOS}\\d$ /user:%NET_USER% %NET_PASS% >nul 2>&1\r\n"
+                            # A sessão WinRM já corre como o administrador autenticado —
+                            # 'net use' herda o token Kerberos/NTLM da sessão sem expor
+                            # credenciais em texto puro no script ou em disco.
+                            net_use_cmd = f"net use \\\\{SERVIDOR_APLICATIVOS}\\d$ /persistent:no >nul 2>&1\r\n"
                             
                             if conteudo.startswith("@ECHO OFF"):
                                 novo_conteudo = "@ECHO OFF\r\n" + net_use_cmd + conteudo[9:]
@@ -1402,26 +1402,27 @@ with aba_suporte:
                                     pass
                         
                         if prosseguir:
-                            ps_script = f"""
+                            # A sessão WinRM já corre sob a identidade do administrador
+                            # de domínio autenticado (negotiate/NTLM). O 'net use' herda
+                            # automaticamente o token da sessão — nenhuma credencial
+                            # precisa ser injetada em texto puro no script.
+                            ps_script = """
                             $ErrorActionPreference = 'Stop'
-                            try {{
-                                # Injeta credenciais como variáveis de ambiente (nunca em disco)
-                                $env:NET_USER = "{dominio}\\{usuario}"
-                                $env:NET_PASS = "{senha}"
-                                if (-not (Test-Path "C:\\Windows\\Temp")) {{
+                            try {
+                                if (-not (Test-Path "C:\\Windows\\Temp")) {
                                     New-Item -ItemType Directory -Force -Path "C:\\Windows\\Temp" | Out-Null
-                                }}
+                                }
                                 $p = Start-Process cmd.exe -ArgumentList "/c C:\\Windows\\Temp\\InstalaCentBrowser.bat" -NoNewWindow -Wait -PassThru
                                 $exitCode = $p.ExitCode
                                 Remove-Item -Force "C:\\Windows\\Temp\\InstalaCentBrowser.bat" -ErrorAction SilentlyContinue
-                                if ($exitCode -eq 0 -or $exitCode -eq 3010) {{
+                                if ($exitCode -eq 0 -or $exitCode -eq 3010) {
                                     "Instalação do CentBrowser e SoulMV concluída com sucesso no host remoto!"
-                                }} else {{
+                                } else {
                                     throw "O script de instalação retornou código de erro: $exitCode"
-                                }}
-                            }} catch {{
+                                }
+                            } catch {
                                 Write-Error $_.Exception.Message
-                            }}
+                            }
                             """
                         
                     # 3. Executa via WinRM usando pypsrp
@@ -1433,14 +1434,7 @@ with aba_suporte:
                     if prosseguir_exec:
                         registrar_auditoria_painel(usuario, f"Suporte - {acao_suporte}", f"Computador Alvo: {computador_alvo}")
                         try:
-                            client = Client(
-                                computador_alvo,
-                                username=f"{dominio}\\{usuario}",
-                                password=senha,
-                                ssl=False,
-                                auth="negotiate",
-                                connection_timeout=5
-                            )
+                            client = criar_client_winrm(computador_alvo, usuario, senha, dominio)
                             
                             stdout, streams, had_errors = client.execute_ps(ps_script)
                             
@@ -1514,6 +1508,10 @@ with aba_suporte:
         
         script_gpo = """# Script de Configuração do WinRM para Estações de Trabalho - HMSJ
 # Habilita o protocolo WinRM (HTTP/5985), define inicialização automática e configura regras do Firewall.
+#
+# MIGRAÇÃO PARA HTTPS (Recomendado para conformidade LGPD):
+#   Após rodar este script, execute as etapas em "# [OPCIONAL] TLS/HTTPS" abaixo.
+#   No servidor Orbis Deploy, ajuste config.py: WINRM_SSL = True, WINRM_PORT = 5986.
 
 # 1. Habilita o WinRM e cria os listeners locais
 Enable-PSRemoting -Force -SkipNetworkProfileCheck
@@ -1537,7 +1535,19 @@ if ($firewallRule) {
                         -Enabled True
 }
 
-Write-Host "WinRM configurado e ativo na porta 5985!" -ForegroundColor Green
+Write-Host "WinRM HTTP (5985) configurado e ativo!" -ForegroundColor Green
+
+# [OPCIONAL] TLS/HTTPS — Habilita WinRM na porta 5986 com certificado autoassinado.
+# Descomente e execute separadamente para ativar criptografia em trânsito (conformidade LGPD).
+# Após aplicar, ajuste em config.py: WINRM_SSL = True, WINRM_PORT = 5986
+<#
+$cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME -CertStoreLocation Cert:\\LocalMachine\\My
+New-Item -Path WSMan:\\Localhost\\Listener -Transport HTTPS -Address * -CertificateThumbprint $cert.Thumbprint -Force
+New-NetFirewallRule -DisplayName "Orbis Deploy - WinRM HTTPS" `
+                    -Direction Inbound -Action Allow -Protocol TCP `
+                    -LocalPort 5986 -RemoteAddress "Any" -Enabled True
+Write-Host "WinRM HTTPS (5986) ativo! Atualize config.py: WINRM_SSL=True, WINRM_PORT=5986" -ForegroundColor Cyan
+#>
 """
         st.code(script_gpo, language="powershell")
         st.download_button(

@@ -1,200 +1,209 @@
-# Manual de Implantação e Instalação: Orbis Deploy
+# Manual de Implantação e Operação em Produção: Orbis Deploy
 **Hospital Municipal São José**  
-**Guia Passo a Passo para Novas Instalações**
+**Área de Tecnologia da Informação**  
+**Criado por:** Lucas de Souza Weber  
+**Versão:** 1.0 | **Ano:** 2026
 
-Este documento fornece as instruções passo a passo para implantar a plataforma **Orbis Deploy** do zero em um novo servidor corporativo rodando Linux (Debian, Ubuntu ou RedHat).
+Este documento fornece as instruções arquiteturais e passos rigorosos para implantar a plataforma **Orbis Deploy** do zero em um servidor de produção Linux. A arquitetura aqui definida garante segurança (TLS, proxy reverso, permissões estritas) e alta disponibilidade (Systemd).
 
 ---
 
-## 1. Pré-Requisitos do Sistema
+## 1. Pré-Requisitos do Servidor Linux
 
-Antes de iniciar a instalação, certifique-se de que o servidor atende aos seguintes requisitos:
+### A. Sistema Operacional e Conectividade
+* **SO:** Ubuntu Server 22.04 LTS, Debian 12 ou RHEL 9.
+* **Rede:** O servidor precisa de tráfego liberado para a subrede das estações clínicas nas seguintes portas:
+  * **TCP 445 (SMB):** Necessário para a manipulação de arquivos no `C$`.
+  * **TCP 5985/5986 (WinRM HTTP/HTTPS):** Necessário para coleta de inventário e execução de comandos remotos.
+  * **ICMP (Ping):** Necessário para varredura de subrede e validação pre-flight.
 
-### A. Sistema Operacional e Rede
-* **SO:** Ubuntu Server 22.04 LTS (ou superior) ou RHEL 9 (ou superior).
-* **Conectividade:** O servidor Linux deve possuir rota e acesso livre às portas:
-  * **TCP 445 (SMB):** Para transferência de atalhos e instaladores.
-  * **TCP 5985 (WinRM HTTP):** Para execução remota de scripts administrativos.
-  * **ICMP (Ping):** Para diagnóstico rápido de disponibilidade física.
-  * **UDP/TCP 53 (DNS):** Acesso aos resolvedores DNS do domínio corporativo.
-
-### B. Dependências do Sistema Linux
-Instale os pacotes básicos executando:
+### B. Dependências do SO
+Instale os pacotes básicos de rede e o Nginx:
 
 ```bash
-# Para sistemas Debian/Ubuntu:
+# Ubuntu / Debian
 sudo apt update
-sudo apt install -y python3 python3-pip python3-venv smbclient iputils-ping git
-
-# Para sistemas RedHat/CentOS/RHEL:
-sudo dyl install -y python3 python3-pip samba-client iputils git
+sudo apt install -y python3 python3-pip python3-venv smbclient iputils-ping git nginx
 ```
 
 ---
 
-## 2. Preparação do Diretório e Clonagem
+## 2. Preparação do Projeto e Ambiente Python
 
-1. Crie o diretório base do projeto e ajuste as permissões de usuário:
+1. **Crie a pasta do projeto** utilizando o usuário administrativo do serviço de automação (ex: `orbis` ou `admin_it`):
    ```bash
-   mkdir -p /home/lucas/orbis-deploy
-   cd /home/lucas/orbis-deploy
+   mkdir -p /opt/orbis-deploy
+   cd /opt/orbis-deploy
+   # Extraia ou clone o código fonte nesta pasta
    ```
 
-2. Crie a estrutura de diretórios necessária para a operação:
+2. **Crie a estrutura de diretórios em runtime:**
    ```bash
    mkdir -p atalhos relatorios logs aplicativos
    ```
 
----
-
-## 3. Configuração do Ambiente Virtual (Virtualenv)
-
-É fundamental utilizar um ambiente virtual isolado para evitar conflito com as bibliotecas do sistema operacional.
-
-1. Crie o ambiente virtual Python:
+3. **Inicie o ambiente virtual (VENV):**
    ```bash
    python3 -m venv .venv
-   ```
-
-2. Ative o ambiente virtual:
-   ```bash
    source .venv/bin/activate
-   ```
-
-3. Crie o arquivo `requirements.txt` com as seguintes dependências:
-   ```text
-   pypsrp>=0.8.0
-   pysmb>=1.2.9
-   python-dotenv>=1.0.0
-   streamlit>=1.35.0
-   pandas>=2.0.0
-   rich>=13.0.0
-   cryptography>=41.0.0
-   ```
-
-4. Instale as dependências:
-   ```bash
    pip install --upgrade pip
    pip install -r requirements.txt
    ```
 
 ---
 
-## 4. Integração dos Instaladores de Aplicativos
+## 3. Segurança e Permissões Críticas
 
-Para viabilizar a rotina de instalação remota (ex: CentBrowser / SoulMV):
+O Orbis Deploy manipula credenciais do Active Directory. Segurança é inegociável.
 
-1. Obtenha a pasta de instaladores e scripts homologados (`CENTBrowser2_1_7/`) e insira no servidor (ex: em `/home/lucas/Documentos/CENTBrowser2_1_7`).
-2. Crie um link simbólico apontando para a pasta interna do projeto para que a console web consiga ler os binários sem duplicar arquivos em disco:
+1. **Blindagem do Arquivo `.env` (Se utilizado)**
+   O `.env` (que guarda a senha padrão de serviço) não deve ser legível por outros usuários.
    ```bash
-   ln -s /home/lucas/Documentos/CENTBrowser2_1_7 /home/lucas/orbis-deploy/aplicativos/CENTBrowser2_1_7
+   touch .env
+   # Adicione ORBIS_USER e ORBIS_PASSWORD no arquivo
+   chmod 600 .env
+   ```
+
+2. **Restrição de Acesso ao Diretório**
+   ```bash
+   sudo chown -R $USER:$USER /opt/orbis-deploy
+   chmod 750 /opt/orbis-deploy
    ```
 
 ---
 
-## 5. Configuração de Segurança de Acesso
+## 4. Configuração como Serviço de Sistema (Systemd)
 
-1. Crie o arquivo `.env` na raiz do projeto contendo as variáveis padrão do AD caso queira utilizar execução síncrona agendada (Cron/Term):
-   ```env
-   ORBIS_USER=operador_ad
-   ORBIS_PASSWORD=senha_segura
-   ```
+Para garantir que o Orbis Deploy reinicie automaticamente em caso de falha e inicialize no boot do servidor, crie o serviço.
 
-2. Restrinja rigorosamente as permissões de acesso ao arquivo `.env` para que somente o usuário dono do processo consiga ler as credenciais:
-   ```bash
-   chmod 600 /home/lucas/orbis-deploy/.env
-   ```
-
----
-
-## 6. Criação de Serviço do Streamlit (Systemd)
-
-Para que a console gráfica web do **Orbis Deploy** permaneça online permanentemente, inicie automaticamente com o boot do servidor e recupere-se de falhas, configure um serviço Systemd.
-
-1. Crie o arquivo do serviço com privilégios de superusuário:
+1. **Crie o arquivo de serviço:**
    ```bash
    sudo nano /etc/systemd/system/orbis-deploy.service
    ```
 
-2. Insira a configuração abaixo (ajuste o usuário e caminhos se necessário):
+2. **Insira as definições (ajuste `User=` e caminhos conforme seu ambiente):**
    ```ini
    [Unit]
-   Description=Console Web Orbis Deploy
+   Description=Orbis Deploy - Painel Web de Automacao
    After=network.target
 
    [Service]
-   Type=simple
    User=lucas
-   WorkingDirectory=/home/lucas/orbis-deploy
-   ExecStart=/home/lucas/orbis-deploy/.venv/bin/streamlit run app.py --server.port 8501 --server.address 0.0.0.0
+   WorkingDirectory=/opt/orbis-deploy
+   Environment="PATH=/opt/orbis-deploy/.venv/bin"
+   
+   # O parâmetro 127.0.0.1 impede acesso web externo ignorando o proxy
+   ExecStart=/opt/orbis-deploy/.venv/bin/streamlit run app.py --server.port 8501 --server.address 127.0.0.1 --server.headless true
+   
    Restart=always
-   RestartSec=5
-   Environment=PYTHONUNBUFFERED=1
+   RestartSec=3
 
    [Install]
    WantedBy=multi-user.target
    ```
 
-3. Recarregue os daemons, habilite o serviço para iniciar no boot e inicie o painel:
+3. **Ative e inicie o serviço:**
    ```bash
    sudo systemctl daemon-reload
    sudo systemctl enable orbis-deploy.service
    sudo systemctl start orbis-deploy.service
-   ```
-
-4. Verifique o status da aplicação:
-   ```bash
    sudo systemctl status orbis-deploy.service
    ```
 
 ---
 
-## 7. Preparação das Estações Alvo (Active Directory GPO)
+## 5. Proxy Reverso e Criptografia (Nginx)
 
-As estações Windows de destino precisam estar adequadas para aceitar as requisições de deploy e suporte. Distribua as seguintes regras via GPO no domínio corporativo:
+Como o sistema trafega senhas administrativas, a interface Streamlit deve ser acessada obrigatoriamente via **HTTPS**.
 
-1. **Firewall do Windows (Entrada):**
-   * Liberar porta **TCP 445 (SMB)** para a faixa de IPs do servidor de automação.
-   * Liberar porta **TCP 5985 (WinRM HTTP)** para a faixa de IPs do servidor.
-2. **WinRM QuickConfig (PowerShell):**
-   Execute em cada máquina ou configure no script de startup de GPO:
-   ```powershell
-   Enable-PSRemoting -Force -SkipNetworkProfileCheck
-   Set-Service WinRM -StartupType Automatic
-   Start-Service WinRM
+1. **Remova o site padrão do Nginx e crie a configuração do Orbis Deploy:**
+   ```bash
+   sudo rm /etc/nginx/sites-enabled/default
+   sudo nano /etc/nginx/sites-available/orbis-deploy
+   ```
+
+2. **Configuração Nginx:**
+   ```nginx
+   server {
+       # Redireciona HTTP para HTTPS
+       listen 80;
+       server_name orbis.joinville.sc.gov.br; # Ou o IP do servidor
+       return 301 https://$host$request_uri;
+   }
+
+   server {
+       listen 443 ssl;
+       server_name orbis.joinville.sc.gov.br;
+
+       # Caminho para os certificados corporativos (ou auto-assinados)
+       ssl_certificate /etc/ssl/certs/orbis-deploy.crt;
+       ssl_certificate_key /etc/ssl/private/orbis-deploy.key;
+
+       # Configurações de segurança TLS
+       ssl_protocols TLSv1.2 TLSv1.3;
+       ssl_ciphers HIGH:!aNULL:!MD5;
+
+       location / {
+           proxy_pass http://127.0.0.1:8501;
+           proxy_set_header Host $host;
+           proxy_set_header X-Real-IP $remote_addr;
+           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+           proxy_set_header X-Forwarded-Proto $scheme;
+           proxy_http_version 1.1;
+           
+           # Suporte a WebSockets (Necessário para o Streamlit)
+           proxy_set_header Upgrade $http_upgrade;
+           proxy_set_header Connection "upgrade";
+       }
+   }
+   ```
+
+3. **Ative o Proxy:**
+   ```bash
+   sudo ln -s /etc/nginx/sites-available/orbis-deploy /etc/nginx/sites-enabled/
+   sudo nginx -t
+   sudo systemctl restart nginx
    ```
 
 ---
 
-## 8. Checklist de Validação Pós-Implantação
+## 6. Preparação das Estações de Trabalho (GPO AD)
 
-Realize os seguintes testes rápidos para validar a conformidade da instalação:
+A comunicação com os computadores clientes depende de regras pré-definidas no Firewall do Windows e ativação do protocolo de gerenciamento.
 
-* [ ] **Acesso Web:** Abra o navegador na rede e acesse `http://<IP_DO_SERVIDOR>:8501`. A tela de login institucional deve carregar perfeitamente.
-* [ ] **Validação de Login AD:** Insira um login de teste que comece com a letra **'a'** e verifique se o login é efetuado após a verificação em uma máquina online.
-* [ ] **Cofre de Sessão:** Verifique se, após o logout voluntário, as credenciais são removidas de `st.session_state` e o arquivo `logs/auditoria_painel.log` registrou o evento de logout corretamente.
-* [ ] **Instalação do CentBrowser:** Teste a instalação remota ou limpeza do spooler em uma máquina de laboratório na aba *Ferramentas de Suporte* e verifique se os processos são afetados e relatados com sucesso na tela.
+### Configuração Obrigatória via GPO:
+1. **Firewall:** Permitir entrada na porta **TCP 445 (SMB)** a partir do IP do servidor Orbis Deploy.
+2. **WinRM:** Executar o script de habilitação remota nas estações.
+
+**Script PowerShell para Estações:**
+*(Disponível para download diretamente na aba "Suporte" da interface do Orbis Deploy)*
+
+```powershell
+# 1. Habilita o WinRM HTTP (5985)
+Enable-PSRemoting -Force -SkipNetworkProfileCheck
+
+# 2. Configura Firewall Local
+$firewallRule = Get-NetFirewallRule -Name "WINRM-HTTP-In-TCP-NoScope" -ErrorAction SilentlyContinue
+if (-not $firewallRule) {
+    New-NetFirewallRule -DisplayName "Orbis Deploy - WinRM HTTP" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5985 -RemoteAddress "Any" -Enabled True
+}
+
+# ---
+# MIGRAÇÃO PARA HTTPS/5986 (Conformidade LGPD) - Altamente Recomendado:
+# $cert = New-SelfSignedCertificate -DnsName $env:COMPUTERNAME -CertStoreLocation Cert:\LocalMachine\My
+# New-Item -Path WSMan:\Localhost\Listener -Transport HTTPS -Address * -CertificateThumbprint $cert.Thumbprint -Force
+# New-NetFirewallRule -DisplayName "Orbis Deploy - WinRM HTTPS" -Direction Inbound -Action Allow -Protocol TCP -LocalPort 5986 -RemoteAddress "Any" -Enabled True
+```
+> **Atenção:** Se optar por habilitar o WinRM via HTTPS (5986) nas estações, edite o arquivo `config.py` no servidor Linux alterando a variável `WINRM_SSL = True` e reinicie o serviço systemd. Nenhuma outra mudança de código é necessária.
 
 ---
 
-## 9. Customização para Outros Usuários (ex: root)
+## 7. Checklist de Validação Final
 
-Caso a instalação seja realizada sob outra conta de usuário do Linux (como o usuário `root` ou uma conta administrativa genérica de TI), os arquivos de código Python não exigirão qualquer alteração, pois utilizam caminhos relativos. No entanto, as seguintes configurações de infraestrutura devem ser adaptadas:
+1. [ ] **Acesso:** Acesse `https://<ip_ou_dominio_do_servidor>` pelo navegador. A conexão deve ser segura.
+2. [ ] **Pre-flight:** Faça login usando uma conta de administrador do domínio. O painel deve abrir (indicando validação de rede OK).
+3. [ ] **Testes de Módulos:** Use a aba "Configurações" para testar leitura/escrita em `limpeza.txt`.
+4. [ ] **Desempenho:** Teste o botão "Ping Sweep" (Descoberta de Rede). Se estiver falhando, verifique as permissões de roteamento e porta 445 no Firewall da rede hospitalar.
 
-### A. Caminhos Físicos e Diretório de Trabalho (Systemd)
-No arquivo `/etc/systemd/system/orbis-deploy.service`, atualize os parâmetros de usuário e diretório de trabalho:
-* Altere `User=lucas` para `User=root` (ou o usuário correspondente).
-* Altere `/home/lucas/orbis-deploy` para `/root/orbis-deploy` (ou a pasta home correspondente).
-
-### B. Criação do Link Simbólico
-O comando de link simbólico deve refletir a localização dos arquivos instaladores na home do novo usuário:
-```bash
-ln -s /root/CENTBrowser2_1_7 /root/orbis-deploy/aplicativos/CENTBrowser2_1_7
-```
-
-### C. Permissões de Segurança (.env)
-Garanta que o proprietário do arquivo `.env` corresponda ao usuário configurado no Systemd:
-```bash
-chown root:root /root/orbis-deploy/.env
-chmod 600 /root/orbis-deploy/.env
-```
+---
+*Fim do Manual de Produção*

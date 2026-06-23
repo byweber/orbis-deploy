@@ -1,10 +1,15 @@
+"""
+inventario.py — Coleta de inventário de estações Windows via WinRM/PowerShell.
+
+Recupera hostname, IP, sistema operacional, espaço livre em disco e usuário
+logado de cada estação da lista, consolidando os dados em relatórios CSV.
+"""
 import json
 import socket
 import sys
 from datetime import datetime
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
-from pypsrp.client import Client
 
 from config import (
     PROJETO,
@@ -18,6 +23,7 @@ from lib.rede import ping
 from lib.credenciais import obter_credenciais, executar_pre_flight
 from lib.auditoria import Auditoria
 from lib.relatorio import gerar_relatorio_csv
+from lib.winrm import criar_client_winrm
 
 
 def coletar_inventario(
@@ -119,14 +125,7 @@ def coletar_inventario(
     erro_msg = ""
 
     try:
-        client = Client(
-            computador,
-            username=f"{DOMINIO}\\{usuario}",
-            password=senha,
-            ssl=False,
-            auth="negotiate",
-            connection_timeout=5
-        )
+        client = criar_client_winrm(computador, usuario, senha)
 
         stdout, streams, had_errors = client.execute_ps(ps_script)
 

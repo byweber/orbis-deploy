@@ -1,3 +1,11 @@
+"""
+lib/auditoria.py — Sistema de auditoria e geração de relatórios do Orbis Deploy.
+
+Fornece:
+- Classe ``Auditoria``: log thread-safe por processo, com handle persistente
+  (1 FD por instância) e suporte a gerenciador de contexto (``with``).
+- Função ``registrar_auditoria_painel``: log de ações da UI com RotatingFileHandler.
+"""
 import threading
 import logging
 from logging.handlers import RotatingFileHandler
@@ -179,6 +187,15 @@ class Auditoria:
                     self._log_handle.close()
                 except Exception:
                     pass
+
+    def __enter__(self) -> "Auditoria":
+        """Habilita uso com bloco 'with', garantindo fechamento automático."""
+        return self
+
+    def __exit__(self, exc_type, exc_val, exc_tb) -> bool:
+        """Fecha o handle de log ao sair do bloco 'with'. Não suprime exceções."""
+        self._fechar_log()
+        return False
 
     def __del__(self) -> None:
         """Garante fechamento do handle mesmo se salvar_relatorios() nunca for chamado."""

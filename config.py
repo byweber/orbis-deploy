@@ -1,3 +1,10 @@
+"""
+config.py — Configurações centralizadas do Orbis Deploy.
+
+Todas as constantes de infraestrutura, caminhos, limites de concorrência e
+parâmetros de protocolo (SMB, WinRM) são definidos aqui. Altere este arquivo
+para adaptar o sistema ao ambiente sem modificar código de negócio.
+"""
 from pathlib import Path
 
 # ============================================================
@@ -30,6 +37,17 @@ MAX_THREADS = 30
 TIMEOUT_PING = 1
 
 SMB_PROTOCOLO = "SMB3"
+
+# ============================================================
+# WINRM
+# ============================================================
+
+# Para habilitar HTTPS: configure o certificado WinRM nas estações via GPO e
+# ajuste WINRM_SSL = True e WINRM_PORT = 5986. Nenhuma outra alteração
+# de código é necessária — lib/winrm.py propaga automaticamente.
+WINRM_SSL = False       # False = HTTP/5985  |  True = HTTPS/5986
+WINRM_PORT = 5985       # 5985 = HTTP        |  5986 = HTTPS
+WINRM_TIMEOUT = 5       # Timeout de conexão WinRM em segundos
 
 # ============================================================
 # ARQUIVOS
