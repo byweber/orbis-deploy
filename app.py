@@ -273,12 +273,16 @@ from config import (
     ITENS_LIMPEZA,
     EXTENSOES_ATALHOS,
     ARQUIVO_COMPUTADORES,
-    carregar_computadores
+    SERVIDOR_APLICATIVOS,
+    carregar_computadores,
+    carregar_itens_limpeza
 )
 from lib.rede import ping, escanear_rede
 from lib.smb import validar_credenciais_smb, copiar_arquivo
 from lib.credenciais import obter_credenciais
-from lib.auditoria import Auditoria
+from lib.auditoria import Auditoria, registrar_auditoria_painel
+from lib.tradutor import traduzir_erro
+from lib.analytics import obter_dados_tendencia
 
 # Importação direta das funções de processamento
 from deploy_atalhos import deploy_para_computador
@@ -316,6 +320,8 @@ if "autenticado" not in st.session_state:
     st.session_state.ad_pass_enc = ""
     st.session_state.ad_domain = DOMINIO
     st.session_state.uploader_key = 0
+    st.session_state.noc_status = None        # #11 NOC Grid persistente
+    st.session_state.confirm_lote_key = 0    # #9  Contador para limpar o campo de confirmação
 
 # --- AUTO-TIMEOUT CHECK ---
 TIMEOUT_INATIVIDADE = 900  # 15 minutos em segundos
@@ -327,7 +333,6 @@ if st.session_state.autenticado:
     if "ultimo_acesso" in st.session_state:
         tempo_inativo = agora - st.session_state.ultimo_acesso
         if tempo_inativo > TIMEOUT_INATIVIDADE:
-            from lib.auditoria import registrar_auditoria_painel
             registrar_auditoria_painel(st.session_state.ad_user, "Timeout", "Sessão encerrada por inatividade.")
             st.session_state.autenticado = False
             st.session_state.ad_user = ""
@@ -347,13 +352,13 @@ if not st.session_state.autenticado:
         <div style="background-color: #FFFFFF; padding: 40px; border-radius: 12px; box-shadow: 0 4px 12px rgba(0, 0, 0, 0.08); border-top: 5px solid #003865; text-align: center;">
             <img src="https://www.joinville.sc.gov.br/wp-content/uploads/2021/09/Logotipo_Prefeitura_SaoJose_vertical_negativo.png" style="max-width: 180px; margin-bottom: 20px; filter: brightness(0) saturate(100%) invert(14%) sepia(50%) saturate(2377%) hue-rotate(188deg) brightness(97%) contrast(105%);">
             <h2 style="font-family: 'Outfit', sans-serif; color: #003865; margin-bottom: 5px;">Portal Orbis Deploy</h2>
-            <p style="font-family: 'Inter', sans-serif; color: #64748B; font-size: 0.95rem; margin-bottom: 25px;">Autentique-se com suas credenciais do domínio HMSJ/Joinville</p>
+            <p style="font-family: 'Inter', sans-serif; color: #64748B; font-size: 0.95rem; margin-bottom: 25px;">Autentique-se com suas credenciais do domínio PMJ</p>
         </div>
         """, unsafe_allow_html=True)
         
         login_form = st.form(key="login_form")
         with login_form:
-            log_user = st.text_input("Usuário do Domínio", placeholder="ex: lucas.silva")
+            log_user = st.text_input("Usuário do Domínio", placeholder="ex: a12345")
             log_pass = st.text_input("Senha", type="password")
             log_domain = st.text_input("Domínio AD", value=DOMINIO)
             
@@ -404,13 +409,11 @@ if not st.session_state.autenticado:
                                             st.session_state.ad_pass_enc = encrypt_pass(log_pass)
                                             st.session_state.ad_domain = log_domain
                                             st.success("✅ Autenticado com sucesso! Carregando console...")
-                                            from lib.auditoria import registrar_auditoria_painel
                                             registrar_auditoria_painel(log_user, "Autenticação", "Logon efetuado com sucesso na console web.")
                                             st.rerun()
                                     else:
                                         st.error("❌ Acesso negado: Usuário ou senha incorretos para o domínio informado.")
                                 except Exception as e:
-                                    from lib.tradutor import traduzir_erro
                                     st.error(f"❌ Erro ao validar credenciais na estação {target_pc}: {traduzir_erro(e)}")
     st.stop()
 
@@ -450,7 +453,6 @@ with st.sidebar:
     st.markdown("---")
     st.markdown("---")
     if st.button("🚪 Encerrar Sessão", key="btn_logout", use_container_width=True):
-        from lib.auditoria import registrar_auditoria_painel
         registrar_auditoria_painel(st.session_state.ad_user, "Logout", "Sessão encerrada voluntariamente pelo operador.")
         st.session_state.autenticado = False
         st.session_state.ad_user = ""
@@ -485,7 +487,7 @@ with aba_painel:
     total_pcs = len(carregar_computadores())
     import os
     total_shortcuts = len([f for f in os.listdir(PASTA_ATALHOS) if f.lower().endswith(EXTENSOES_ATALHOS)])
-    total_cleanups = len(ITENS_LIMPEZA)
+    total_cleanups = len(carregar_itens_limpeza())
     
     st.markdown(f"""
     <div class='kpi-container'>
@@ -537,36 +539,50 @@ with aba_painel:
                         })
                         concluidos += 1
                         progress_bar.progress(concluidos / len(computadores_lista))
-                
+
                 # Métricas
                 online_count = sum(1 for x in status_connectivity if "ONLINE" in x["Status"])
                 offline_count = len(computadores_lista) - online_count
                 disponibilidade = (online_count / len(computadores_lista)) * 100 if computadores_lista else 0.0
-                
-                m_col1, m_col2, m_col3 = st.columns(3)
-                m_col1.metric("Estações Online", f"{online_count}")
-                m_col2.metric("Estações Offline", f"{offline_count}")
-                m_col3.metric("Disponibilidade", f"{disponibilidade:.1f}%")
-                
-                # Grid de Status de Rede (NOC Grid)
-                st.markdown("#### 📶 Painel de Monitoramento (NOC Grid)")
-                busca_noc = st.text_input("🔍 Buscar Estação no Grid", placeholder="Digite o nome ou IP do computador...", key="noc_search_input")
-                
-                computadores_filtrados = status_connectivity
-                if busca_noc:
-                    computadores_filtrados = [x for x in status_connectivity if busca_noc.lower() in x["Computador"].lower() or busca_noc in x["IP"]]
-                
-                if not computadores_filtrados:
-                    st.info("Nenhuma estação corresponde à busca.")
-                else:
-                    grid_html = "<div class='noc-grid'>"
-                    for item in computadores_filtrados:
-                        status_class = "noc-online" if "ONLINE" in item["Status"] else "noc-offline"
-                        status_label = "ON" if "ONLINE" in item["Status"] else "OFF"
-                        grid_html += f"<div class='noc-item {status_class}'>{item['Computador']}<br><span style='font-size:0.7rem; font-weight:normal; opacity:0.85;'>{item['IP']} ({status_label})</span></div>"
-                    grid_html += "</div>"
-                    st.markdown(grid_html, unsafe_allow_html=True)
-                
+
+                # Salva no session_state para persistir entre reruns (#11)
+                st.session_state.noc_status = {
+                    "dados": status_connectivity,
+                    "online": online_count,
+                    "offline": offline_count,
+                    "disponibilidade": disponibilidade,
+                }
+
+        # Renderiza NOC Grid a partir do session_state (persiste sem re-executar o ping)
+        noc = st.session_state.get("noc_status")
+        if noc:
+            m_col1, m_col2, m_col3 = st.columns(3)
+            m_col1.metric("Estações Online", f"{noc['online']}")
+            m_col2.metric("Estações Offline", f"{noc['offline']}")
+            m_col3.metric("Disponibilidade", f"{noc['disponibilidade']:.1f}%")
+
+            st.markdown("#### 📦 Painel de Monitoramento (NOC Grid)")
+            busca_noc = st.text_input("🔍 Buscar Estação no Grid", placeholder="Digite o nome ou IP do computador...", key="noc_search_input")
+
+            computadores_filtrados = noc["dados"]
+            if busca_noc:
+                computadores_filtrados = [x for x in noc["dados"] if busca_noc.lower() in x["Computador"].lower() or busca_noc in x["IP"]]
+
+            col_noc_clear, _ = st.columns([1, 4])
+            if col_noc_clear.button("🔄 Limpar Grade", key="btn_clear_noc"):
+                st.session_state.noc_status = None
+                st.rerun()
+
+            if not computadores_filtrados:
+                st.info("Nenhuma estação corresponde à busca.")
+            else:
+                grid_html = "<div class='noc-grid'>"
+                for item in computadores_filtrados:
+                    status_class = "noc-online" if "ONLINE" in item["Status"] else "noc-offline"
+                    status_label = "ON" if "ONLINE" in item["Status"] else "OFF"
+                    grid_html += f"<div class='noc-item {status_class}'>{item['Computador']}<br><span style='font-size:0.7rem; font-weight:normal; opacity:0.85;'>{item['IP']} ({status_label})</span></div>"
+                grid_html += "</div>"
+                st.markdown(grid_html, unsafe_allow_html=True)
     col_acoes, col_pre_flight = st.columns([2, 1])
     
     with col_acoes:
@@ -584,8 +600,31 @@ with aba_painel:
         check_confirmacao = st.checkbox("Ignorar Pre-flight (Login Teste)", value=False)
         check_filtrar_online = st.checkbox("Filtrar apenas Online (Ping Sweep)", value=True, help="Executa ping prévio em paralelo e ignora os hosts offline do processamento em lote, economizando tempo de execução.")
 
+    # Confirmação obrigatória antes de execução em lote (#9)
+    st.markdown("---")
+    import re as _re
+    _nome_rotina_curta = rotina.split("(")[0].strip()
+    _total_pcs_lote = len(carregar_computadores())
+    st.markdown(
+        f"""
+        <div style='background:#FEF3C7; border-left:4px solid #F59E0B; padding:12px 16px; border-radius:8px; margin-bottom:10px;'>
+        <b>⚠️ Confirmação Obrigatória</b> — Rotina: <b>{_nome_rotina_curta}</b> &nbsp;|&nbsp;
+        Alvos cadastrados: <b>{_total_pcs_lote} estações</b><br>
+        <span style='font-size:0.9rem; color:#92400E;'>Digite <code>CONFIRMAR</code> no campo abaixo para habilitar o botão de disparo.</span>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+    _confirm_input = st.text_input(
+        "Confirmação de execução em lote",
+        placeholder="Digite CONFIRMAR para prosseguir",
+        key=f"confirm_lote_{st.session_state.confirm_lote_key}",
+        label_visibility="collapsed",
+    )
+    _lote_habilitado = _confirm_input.strip().upper() == "CONFIRMAR"
+
     # Botão de disparo
-    if st.button("🚀 Iniciar Processamento em Lote", type="primary"):
+    if st.button("🚀 Iniciar Processamento em Lote", type="primary", disabled=not _lote_habilitado):
         if not usuario or not senha:
             st.error("Por favor, preencha as credenciais no painel lateral esquerdo.")
         else:
@@ -642,7 +681,6 @@ with aba_painel:
                 # Inicializa o Auditor
                 auditor = Auditoria(nome_processo=nome_processo)
                 st.success(f"Log do processo iniciado em: `{auditor.arquivo_log}`")
-                from lib.auditoria import registrar_auditoria_painel
                 registrar_auditoria_painel(usuario, f"Execução em Lote - {rotina}", f"Iniciou a rotina em {len(computadores)} alvos. Log: {auditor.arquivo_log.name}")
                 
                 # Executa Ping Sweep se a opção estiver marcada
@@ -807,9 +845,9 @@ with aba_painel:
                             m_sucesso.metric("Sucesso Operação", sucesso_cnt)
                             m_falhas.metric("Falhas / Erros", falhas_cnt)
                             
-                            # Atualiza tabela interativa com os dados mais recentes
-                            df_atual = pd.DataFrame(dados_tabela)
-                            tabela_placeholder.dataframe(df_atual, use_container_width=True)
+                            # Paginação da tabela: exibe somente os últimos 100 (#10)
+                            df_atual = pd.DataFrame(dados_tabela[-100:])
+                            tabela_placeholder.dataframe(df_atual, use_container_width=True, height=320)
                 else:
                     if total > 0:
                         progresso_bar.progress(1.0)
@@ -842,6 +880,8 @@ with aba_painel:
                 
                 status_txt.text("✅ Processamento em lote finalizado!")
                 st.balloons()
+                # Limpa campo de confirmação para a próxima execução
+                st.session_state.confirm_lote_key += 1
                 
                 st.markdown("### Relatórios Gerados na Execução")
                 st.write(f"📁 **Resumo:** `{arq_resumo.name}`")
@@ -934,13 +974,31 @@ with aba_computadores:
     )
     
     if st.button("💾 Salvar computadores.txt", key="save_pcs"):
-        try:
-            computadores_txt_path.write_text(novo_conteudo_pcs, encoding="utf-8")
-            st.success("Lista de computadores salva com sucesso!")
-            # Recarrega a contagem na interface
-            st.rerun()
-        except Exception as e:
-            st.error(f"Erro ao salvar: {e}")
+        import re as _re_pcs
+        linhas_brutas = novo_conteudo_pcs.splitlines()
+        invalidas = []
+        for i, linha in enumerate(linhas_brutas, 1):
+            linha_limpa = linha.strip()
+            # Ignora comentários e linhas vazias
+            if not linha_limpa or linha_limpa.startswith("#"):
+                continue
+            # Valida: hostname (letras, números, hífen, ponto) ou IP v4
+            if not _re_pcs.match(r'^[\w][\w\-\.]{1,62}$', linha_limpa):
+                invalidas.append(f"Linha {i}: `{linha_limpa}`")
+
+        if invalidas:
+            st.error(
+                "**❌ Formato inválido detectado. Corrija antes de salvar:**\n\n"
+                + "\n".join(invalidas)
+                + "\n\n_Hostnames válidos: letras, números, hífens e pontos (ex: `HSJ1008DW`, `192.168.10.5`)._"
+            )
+        else:
+            try:
+                computadores_txt_path.write_text(novo_conteudo_pcs, encoding="utf-8")
+                st.success(f"✅ Lista salva! {len([l for l in linhas_brutas if l.strip() and not l.strip().startswith('#')])} computadores ativos.")
+                st.rerun()
+            except Exception as e:
+                st.error(f"Erro ao salvar: {e}")
 
 # --- ABA 3: REGRAS DE LIMPEZA ---
 with aba_limpeza:
@@ -1307,7 +1365,12 @@ with aba_suporte:
                                 raise Exception("Arquivo InstalaCentBrowser.bat original não foi localizado na pasta aplicativos/CENTBrowser2_1_7/.")
                             
                             conteudo = caminho_bat_original.read_text(encoding="utf-8", errors="ignore")
-                            net_use_cmd = f"net use \\\\hsj5010dw\\d$ /user:{dominio}\\{usuario} {senha} >nul 2>&1\r\n"
+
+                            # SEGURANÇA: A senha não é mais escrita em disco.
+                            # O net use será gerado sem credenciais hard-coded no BAT.
+                            # As credenciais são injetadas como variáveis de ambiente
+                            # pelo WinRM no bloco PowerShell abaixo ($env:NET_USER / $env:NET_PASS).
+                            net_use_cmd = f"net use \\\\{SERVIDOR_APLICATIVOS}\\d$ /user:%NET_USER% %NET_PASS% >nul 2>&1\r\n"
                             
                             if conteudo.startswith("@ECHO OFF"):
                                 novo_conteudo = "@ECHO OFF\r\n" + net_use_cmd + conteudo[9:]
@@ -1339,23 +1402,26 @@ with aba_suporte:
                                     pass
                         
                         if prosseguir:
-                            ps_script = """
+                            ps_script = f"""
                             $ErrorActionPreference = 'Stop'
-                            try {
-                                if (-not (Test-Path "C:\\Windows\\Temp")) {
+                            try {{
+                                # Injeta credenciais como variáveis de ambiente (nunca em disco)
+                                $env:NET_USER = "{dominio}\\{usuario}"
+                                $env:NET_PASS = "{senha}"
+                                if (-not (Test-Path "C:\\Windows\\Temp")) {{
                                     New-Item -ItemType Directory -Force -Path "C:\\Windows\\Temp" | Out-Null
-                                }
+                                }}
                                 $p = Start-Process cmd.exe -ArgumentList "/c C:\\Windows\\Temp\\InstalaCentBrowser.bat" -NoNewWindow -Wait -PassThru
                                 $exitCode = $p.ExitCode
                                 Remove-Item -Force "C:\\Windows\\Temp\\InstalaCentBrowser.bat" -ErrorAction SilentlyContinue
-                                if ($exitCode -eq 0 -or $exitCode -eq 3010) {
+                                if ($exitCode -eq 0 -or $exitCode -eq 3010) {{
                                     "Instalação do CentBrowser e SoulMV concluída com sucesso no host remoto!"
-                                } else {
+                                }} else {{
                                     throw "O script de instalação retornou código de erro: $exitCode"
-                                }
-                            } catch {
+                                }}
+                            }} catch {{
                                 Write-Error $_.Exception.Message
-                            }
+                            }}
                             """
                         
                     # 3. Executa via WinRM usando pypsrp
@@ -1365,7 +1431,6 @@ with aba_suporte:
                             prosseguir_exec = False
                             
                     if prosseguir_exec:
-                        from lib.auditoria import registrar_auditoria_painel
                         registrar_auditoria_painel(usuario, f"Suporte - {acao_suporte}", f"Computador Alvo: {computador_alvo}")
                         try:
                             client = Client(
@@ -1430,7 +1495,6 @@ with aba_suporte:
                                 else:
                                     st.info(stdout.strip() if stdout else "Ação concluída sem mensagem de retorno.")
                         except Exception as e:
-                            from lib.tradutor import traduzir_erro
                             st.error(f"❌ Erro de Conexão WinRM com a máquina {computador_alvo}: {traduzir_erro(e)}")
                             st.info("Nota: Certifique-se de que a porta WinRM (5985) está liberada no Firewall local do host e que a máquina está ativa.")
                         finally:
@@ -1488,70 +1552,7 @@ with aba_historico:
     st.markdown("### 📊 Painel Analítico e Histórico")
     st.write("Analise tendências de conectividade da rede hospitalar e gerencie relatórios antigos.")
     
-    # Função para obter dados de tendências históricas
-    def obter_dados_tendencia():
-        dados = []
-        if not os.path.exists(PASTA_RELATORIOS):
-            return pd.DataFrame()
-        for f in os.listdir(PASTA_RELATORIOS):
-            if f.endswith(".csv") and "_resumo_" in f:
-                caminho = PASTA_RELATORIOS / f
-                try:
-                    partes = f.split("_")
-                    data_str = ""
-                    hora_str = ""
-                    for p in partes:
-                        p_clean = p.replace(".csv", "")
-                        if len(p_clean) == 8 and p_clean.isdigit():
-                            data_str = p_clean
-                        elif len(p_clean) == 6 and p_clean.isdigit() and data_str:
-                            hora_str = p_clean
-                    
-                    if data_str:
-                        ano, mes, dia = data_str[:4], data_str[4:6], data_str[6:]
-                        label_tempo = f"{dia}/{mes}/{ano[:2]}"
-                        if hora_str:
-                            label_tempo += f" {hora_str[:2]}:{hora_str[2:4]}"
-                    else:
-                        mtime = os.path.getmtime(caminho)
-                        label_tempo = time.strftime("%d/%m/%y %H:%M", time.localtime(mtime))
-                    
-                    df = pd.read_csv(caminho, delimiter=";", encoding="utf-8-sig")
-                    if "Status" in df.columns:
-                        total = len(df)
-                        online = sum(1 for s in df["Status"] if str(s).upper() in ["OK", "ONLINE"])
-                        offline = sum(1 for s in df["Status"] if str(s).upper() in ["OFFLINE", "INATIVO"])
-                        erros = total - online - offline
-                        taxa_disponibilidade = (online / total * 100) if total > 0 else 0.0
-                        
-                        tipo = "Outro"
-                        if "atalhos" in f:
-                            tipo = "Atalhos"
-                        elif "limpeza" in f:
-                            tipo = "Limpeza"
-                        elif "inventario" in f:
-                            tipo = "Inventário"
-                        elif "temp" in f:
-                            tipo = "Temp"
-                           
-                        dados.append({
-                            "Data/Hora": label_tempo,
-                            "Tipo": tipo,
-                            "Total": total,
-                            "Online": online,
-                            "Offline": offline,
-                            "Erros": erros,
-                            "Disponibilidade (%)": round(taxa_disponibilidade, 1),
-                            "timestamp": os.path.getmtime(caminho)
-                        })
-                except Exception:
-                    continue
-        if not dados:
-            return pd.DataFrame()
-        df_tend = pd.DataFrame(dados)
-        df_tend = df_tend.sort_values(by="timestamp")
-        return df_tend
-
+    # Função extraída para lib/analytics.py (#8) — não mais redefinida a cada rerun
     # Renderiza gráficos se houver dados
     df_tendencia = obter_dados_tendencia()
     if not df_tendencia.empty:

@@ -7,7 +7,7 @@ from config import (
     VERSAO,
     DOMINIO,
     MAX_THREADS,
-    ITENS_LIMPEZA,
+    carregar_itens_limpeza,
     carregar_computadores
 )
 from lib.rede import ping
@@ -44,7 +44,7 @@ def limpar_computador(
             resultado="OFFLINE",
             mensagem="Estação inalcançável via ping"
         )
-        for item in ITENS_LIMPEZA:
+        for item in carregar_itens_limpeza():
             tipo_item = "PASTA" if verificar_se_pasta_local(item) else "ARQUIVO"
             auditor.adicionar_detalhe(
                 computador,
@@ -75,7 +75,10 @@ def limpar_computador(
     itens_nao_encontrados = 0
     erros = []
 
-    for item in ITENS_LIMPEZA:
+    # Recarrega dinamicamente para capturar edições feitas pela UI desde o boot
+    itens_limpeza = carregar_itens_limpeza()
+
+    for item in itens_limpeza:
         try:
             if existe(computador, item, usuario, senha, DOMINIO):
                 # Determina dinamicamente se é diretório ou arquivo

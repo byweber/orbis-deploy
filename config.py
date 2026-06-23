@@ -14,6 +14,14 @@ VERSAO = "1.0"
 DOMINIO = "PMJLLE"
 
 # ============================================================
+# SERVIDORES
+# ============================================================
+
+# Servidor de origem dos pacotes de instalação (CentBrowser, SoulMV, etc.)
+# Centralizado aqui para evitar hardcoding espalhado pelo código.
+SERVIDOR_APLICATIVOS = "hsj5010dw"
+
+# ============================================================
 # EXECUÇÃO
 # ============================================================
 
@@ -69,7 +77,19 @@ def _carregar_lista_limpeza(caminho_arquivo: Path) -> list:
         ]
 
 
-ITENS_LIMPEZA = _carregar_lista_limpeza(BASE_DIR / "limpeza.txt")
+def carregar_itens_limpeza() -> list:
+    """
+    Carrega dinamicamente os itens de limpeza do arquivo limpeza.txt a cada chamada.
+    Usar esta função (em vez da constante ITENS_LIMPEZA) garante que alterações
+    feitas pela UI sejam refletidas na próxima execução sem reiniciar o servidor.
+    """
+    return _carregar_lista_limpeza(BASE_DIR / "limpeza.txt")
+
+
+# Mantido por compatibilidade retroativa com imports existentes.
+# ATENÇÃO: Este valor é estático (carregado no boot do módulo).
+# Prefira chamar carregar_itens_limpeza() diretamente em rotinas de execução.
+ITENS_LIMPEZA = carregar_itens_limpeza()
 
 # ============================================================
 # DEPLOY
