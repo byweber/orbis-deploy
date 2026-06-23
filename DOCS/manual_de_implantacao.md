@@ -32,9 +32,28 @@ sudo apt install -y python3 python3-pip python3-venv smbclient iputils-ping git 
 
 1. **Crie a pasta do projeto** utilizando o usuário administrativo do serviço de automação (ex: `orbis` ou `admin_it`):
    ```bash
-   mkdir -p /opt/orbis-deploy
+   ```bash
+   sudo mkdir -p /opt/orbis-deploy
+   sudo chown $USER:$USER /opt/orbis-deploy
    cd /opt/orbis-deploy
-   # Extraia ou clone o código fonte nesta pasta
+   ```
+
+2. **Clone o repositório privado do GitHub:**
+   Como o repositório é privado (`byweber/orbis-deploy`), você precisa autenticar.
+
+   **Opção A: Usando Personal Access Token (PAT - Mais simples)**
+   No GitHub, vá em *Settings > Developer settings > Personal access tokens (Tokens (classic))* e gere um token com escopo `repo`. Use ele como senha na clonagem HTTPS:
+   ```bash
+   git clone https://github.com/byweber/orbis-deploy.git .
+   # O terminal pedirá seu username (byweber) e a Password (cole o Token gerado aqui)
+   ```
+
+   **Opção B: Usando Chave SSH (Deploy Key - Mais seguro)**
+   Gere uma chave no servidor e adicione a chave pública (`.pub`) nas configurações de *Deploy Keys* do seu repositório no GitHub:
+   ```bash
+   ssh-keygen -t ed25519 -C "servidor-producao"
+   cat ~/.ssh/id_ed25519.pub # Copie a saída e cole no GitHub
+   git clone git@github.com:byweber/orbis-deploy.git .
    ```
 
 2. **Crie a estrutura de diretórios em runtime:**
