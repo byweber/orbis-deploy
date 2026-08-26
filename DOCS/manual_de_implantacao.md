@@ -2,7 +2,7 @@
 **Hospital Municipal São José**  
 **Área de Tecnologia da Informação**  
 **Criado por:** Lucas de Souza Weber  
-**Versão:** 1.0 | **Ano:** 2026
+**Versão:** 1.1 | **Ano:** 2026
 
 Este documento fornece as instruções arquiteturais e passos rigorosos para implantar a plataforma **Orbis Deploy** do zero em um servidor de produção Linux. A arquitetura aqui definida garante segurança (TLS, proxy reverso, permissões estritas) e alta disponibilidade (Systemd).
 
@@ -16,6 +16,7 @@ Este documento fornece as instruções arquiteturais e passos rigorosos para imp
   * **TCP 445 (SMB):** Necessário para a manipulação de arquivos no `C$`.
   * **TCP 5985/5986 (WinRM HTTP/HTTPS):** Necessário para coleta de inventário e execução de comandos remotos.
   * **ICMP (Ping):** Necessário para varredura de subrede e validação pre-flight.
+* **Rede Air-Gapped / Intranet:** O sistema opera perfeitamente em ambientes sem acesso à internet, realizando a resolução de subrede via servidor de aplicações interno (`SERVIDOR_APLICATIVOS`) ou hostname local.
 
 ### B. Dependências do SO
 Instale os pacotes básicos de rede e o Nginx:
@@ -31,7 +32,6 @@ sudo apt install -y python3 python3-pip python3-venv smbclient iputils-ping git 
 ## 2. Preparação do Projeto e Ambiente Python
 
 1. **Crie a pasta do projeto** utilizando o usuário administrativo do serviço de automação (ex: `orbis` ou `admin_it`):
-   ```bash
    ```bash
    sudo mkdir -p /opt/orbis-deploy
    sudo chown $USER:$USER /opt/orbis-deploy
@@ -82,12 +82,14 @@ O Orbis Deploy manipula credenciais do Active Directory. Segurança é inegociá
    # Adicione ORBIS_USER e ORBIS_PASSWORD no arquivo
    chmod 600 .env
    ```
+   *Nota de Segurança:* O sistema desempacota automaticamente aspas simples ou duplas ao redor dos valores no `.env`. Senhas do AD com aspas no corpo são mantidas intactas.
 
-2. **Restrição de Acesso ao Diretório**
+2. **Restrição de Acesso ao Diretório e Logs**
    ```bash
    sudo chown -R $USER:$USER /opt/orbis-deploy
    chmod 750 /opt/orbis-deploy
    ```
+   *Gerenciamento de Logs:* O log ativo do painel (`logs/auditoria_painel.log`) possui proteção contra exclusão durante limpezas de rotação de histórico. Scripts de instalação temporários são gerados isoladamente dentro de `logs/`.
 
 ---
 
