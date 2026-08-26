@@ -1082,9 +1082,15 @@ with aba_configuracao:
         import socket
         try:
             s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            ip_local = s.getsockname()[0]
-            s.close()
+            try:
+                # Tenta conectar à porta SMB do servidor de aplicativos local primeiro
+                s.connect((socket.gethostbyname(SERVIDOR_APLICATIVOS), 445))
+                ip_local = s.getsockname()[0]
+            except Exception:
+                # Fallback: obtém IP local via hostname
+                ip_local = socket.gethostbyname(socket.gethostname())
+            finally:
+                s.close()
             octetos = ip_local.split(".")
             default_range = f"{octetos[0]}.{octetos[1]}.{octetos[2]}.1-254"
         except Exception:
@@ -1359,7 +1365,7 @@ with aba_suporte:
                         """
                     elif acao_suporte == "Instalar CentBrowser & SoulMV (Remoto)":
                         prosseguir = False
-                        nome_temp_local = f"aplicativos/CENTBrowser2_1_7/temp_instalar_{computador_alvo}.bat"
+                        nome_temp_local = PASTA_LOGS / f"temp_instalar_{computador_alvo}.bat"
                         try:
                             caminho_bat_original = Path("aplicativos/CENTBrowser2_1_7/InstalaCentBrowser.bat")
                             if not caminho_bat_original.exists():
@@ -1492,7 +1498,7 @@ with aba_suporte:
                             st.error(f"❌ Erro de Conexão WinRM com a máquina {computador_alvo}: {traduzir_erro(e)}")
                             st.info("Nota: Certifique-se de que a porta WinRM (5985) está liberada no Firewall local do host e que a máquina está ativa.")
                         finally:
-                            nome_temp_local = f"aplicativos/CENTBrowser2_1_7/temp_instalar_{computador_alvo}.bat"
+                            nome_temp_local = PASTA_LOGS / f"temp_instalar_{computador_alvo}.bat"
                             if os.path.exists(nome_temp_local):
                                 try:
                                     os.remove(nome_temp_local)
@@ -1630,13 +1636,12 @@ with aba_historico:
                         st.warning("🚨 **Alerta de Infraestrutura:** Foram localizados terminais clínicos com menos de 10 GB de espaço livre em disco!")
                         st.dataframe(pd.DataFrame(critical_disk_pcs), use_container_width=True)
                 
-                with open(caminho_csv, "rb") as file:
-                    st.download_button(
-                        label="📥 Fazer Download do CSV",
-                        data=file,
-                        file_name=csv_selecionado,
-                        mime="text/csv"
-                    )
+                st.download_button(
+                    label="📥 Fazer Download do CSV",
+                    data=caminho_csv.read_bytes(),
+                    file_name=csv_selecionado,
+                    mime="text/csv"
+                )
             except Exception as e:
                 st.error(f"Erro ao ler relatório: {e}")
                 
@@ -1690,7 +1695,7 @@ with aba_historico:
                         
             # Limpeza na PASTA_LOGS
             for f in os.listdir(PASTA_LOGS):
-                if f.endswith(".log"):
+                if f.endswith(".log") and f != "auditoria_painel.log":
                     caminho = PASTA_LOGS / f
                     if (agora - os.path.getmtime(caminho)) > limite_segundos:
                         try:

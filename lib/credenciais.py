@@ -29,7 +29,9 @@ def obter_credenciais() -> Tuple[str, str]:
                         if "=" in linha:
                             chave, valor = linha.split("=", 1)
                             chave = chave.strip()
-                            valor = valor.strip().strip('"').strip("'")
+                            valor = valor.strip()
+                            if (valor.startswith('"') and valor.endswith('"')) or (valor.startswith("'") and valor.endswith("'")):
+                                valor = valor[1:-1]
                             if chave == "ORBIS_USER":
                                 usuario = valor
                             elif chave == "ORBIS_PASSWORD":

@@ -318,7 +318,8 @@ def limpar_temporarios_usuarios(
 
         ignorar_perfis = {
             ".", "..", "public", "público", "default", "default user",
-            "all users", "desktop.ini"
+            "all users", "desktop.ini", "systemprofile", "localservice",
+            "networkservice", "wdagutilityaccount", "default.migrated"
         }
 
         for perfil in perfis:

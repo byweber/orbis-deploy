@@ -1,0 +1,33 @@
+[2026-06-19 09:11:10] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-19 09:11:14] Operador: a92277 | Ação: Execução em Lote - Deploy de Atalhos (atalhos/ -> Desktop Público) | Detalhe: Iniciou a rotina em 587 alvos. Log: deploy_atalhos_20260619_091114.log
+[2026-06-19 09:12:34] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ1004DW
+[2026-06-19 09:12:53] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-19 09:13:32] Operador: a92277 | Ação: Execução em Lote - Limpeza e Sanitização (limpeza.txt) | Detalhe: Iniciou a rotina em 587 alvos. Log: limpeza_20260619_091332.log
+[2026-06-19 09:23:33] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-19 09:23:50] Operador: a92277 | Ação: Suporte - Instalar CentBrowser & SoulMV (Remoto) | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-19 09:26:02] Operador: a92277 | Ação: Suporte - Instalar CentBrowser & SoulMV (Remoto) | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-19 09:28:22] Operador: a34197 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-19 09:31:07] Operador: a34197 | Ação: Suporte - Instalar CentBrowser & SoulMV (Remoto) | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-19 09:33:23] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-19 09:33:38] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ5084DW
+[2026-06-19 09:34:34] Operador: a92277 | Ação: Suporte - Forçar Encerramento de Processo (Taskkill) | Detalhe: Computador Alvo: HSJ5084DW
+[2026-06-19 09:35:37] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ5084DW
+[2026-06-19 09:35:59] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ5083DW
+[2026-06-19 09:39:11] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-19 10:00:28] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-19 10:01:55] Operador: a92277 | Ação: Suporte - Esvaziar Cache do CentBrowser (Forçado) | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-19 10:19:52] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-23 08:11:24] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-23 08:13:51] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ1005DW
+[2026-06-23 08:16:26] Operador: a92277 | Ação: Execução em Lote - Deploy de Atalhos (atalhos/ -> Desktop Público) | Detalhe: Iniciou a rotina em 587 alvos. Log: deploy_atalhos_20260623_081626.log
+[2026-06-23 08:34:52] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-23 08:46:25] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-23 08:56:10] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-23 08:57:06] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: 10.45.196.21
+[2026-06-23 09:10:06] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-24 17:09:21] Operador: a92277 | Ação: Autenticação | Detalhe: Logon efetuado com sucesso na console web.
+[2026-06-24 17:09:52] Operador: a92277 | Ação: Suporte - Consultar Uptime e Logon Ativo | Detalhe: Computador Alvo: HSJ5208DW
+[2026-06-24 17:10:23] Operador: a92277 | Ação: Suporte - Instalar CentBrowser & SoulMV (Remoto) | Detalhe: Computador Alvo: HSJ5208DW
+[2026-06-24 17:13:01] Operador: a92277 | Ação: Suporte - Forçar Encerramento de Processo (Taskkill) | Detalhe: Computador Alvo: HSJ5208DW
+[2026-06-24 17:13:15] Operador: a92277 | Ação: Suporte - Forçar Encerramento de Processo (Taskkill) | Detalhe: Computador Alvo: HSJ5208DW
+[2026-06-24 17:13:36] Operador: a92277 | Ação: Suporte - Instalar CentBrowser & SoulMV (Remoto) | Detalhe: Computador Alvo: HSJ5208DW

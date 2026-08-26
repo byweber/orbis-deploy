@@ -93,6 +93,9 @@ def escanear_rede(cidr_ou_faixa: str, timeout: float = 0.5, max_workers: int = 5
             ini_ip = ipaddress.ip_address(ini)
             fim_ip = ipaddress.ip_address(fim)
             
+            if ini_ip > fim_ip:
+                raise ValueError(f"IP inicial ({ini}) maior que IP final ({fim}).")
+
             curr = ini_ip
             while curr <= fim_ip:
                 ips.append(str(curr))
