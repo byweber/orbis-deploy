@@ -16,14 +16,26 @@ def ping(host: str) -> bool:
     Returns:
         bool: True se o host responder, False caso contrário.
     """
-    timeout_str = str(int(TIMEOUT_PING))
-    resultado = subprocess.run(
-        ["ping", "-c", "1", "-W", timeout_str, host],
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL
-    )
-
-    return resultado.returncode == 0
+    try:
+        timeout_str = str(int(TIMEOUT_PING))
+        resultado = subprocess.run(
+            ["ping", "-c", "1", "-W", timeout_str, host],
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL
+        )
+        return resultado.returncode == 0
+    except (FileNotFoundError, Exception):
+        # Fallback caso a ferramenta 'ping' (iputils-ping) não esteja instalada no SO
+        try:
+            with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as s:
+                s.settimeout(float(TIMEOUT_PING))
+                if s.connect_ex((host, 445)) == 0:
+                    return True
+                if s.connect_ex((host, 5985)) == 0:
+                    return True
+        except Exception:
+            pass
+        return False
 
 
 def testar_porta_smb(ip: str, timeout: float = 0.5) -> dict:

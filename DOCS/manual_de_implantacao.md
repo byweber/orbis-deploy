@@ -135,56 +135,101 @@ Para garantir que o Orbis Deploy reinicie automaticamente em caso de falha e ini
 
 ## 5. Proxy Reverso e Criptografia (Nginx)
 
-Como o sistema trafega senhas administrativas, a interface Streamlit deve ser acessada obrigatoriamente via **HTTPS**.
+Como o sistema trafega senhas administrativas, a interface Streamlit deve ser acessada preferencialmente via **HTTPS**. Caso não possua um certificado corporativo emitido por CA, você pode gerar um **Certificado Autoassinado** em 1 segundo ou utilizar temporariamente **HTTP Simples**.
 
-1. **Remova o site padrão do Nginx e crie a configuração do Orbis Deploy:**
-   ```bash
-   sudo rm /etc/nginx/sites-enabled/default
-   sudo nano /etc/nginx/sites-available/orbis-deploy
-   ```
+---
 
-2. **Configuração Nginx:**
-   ```nginx
-   server {
-       # Redireciona HTTP para HTTPS
-       listen 80;
-       server_name orbis.joinville.sc.gov.br; # Ou o IP do servidor
-       return 301 https://$host$request_uri;
-   }
+### Opção A: Gerar Certificado Autoassinado (Recomendado)
 
-   server {
-       listen 443 ssl;
-       server_name orbis.joinville.sc.gov.br;
+Rode o comando abaixo no terminal do servidor Linux para gerar um certificado SSL autoassinado válido por 365 dias:
 
-       # Caminho para os certificados corporativos (ou auto-assinados)
-       ssl_certificate /etc/ssl/certs/orbis-deploy.crt;
-       ssl_certificate_key /etc/ssl/private/orbis-deploy.key;
+```bash
+sudo openssl req -x509 -nodes -days 365 -newkey rsa:2048 \
+  -keyout /etc/ssl/private/orbis-deploy.key \
+  -out /etc/ssl/certs/orbis-deploy.crt \
+  -subj "/CN=orbis-deploy/O=HMSJ/OU=TI"
+```
 
-       # Configurações de segurança TLS
-       ssl_protocols TLSv1.2 TLSv1.3;
-       ssl_ciphers HIGH:!aNULL:!MD5;
+Em seguida, crie o arquivo de configuração do Nginx:
+```bash
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nano /etc/nginx/sites-available/orbis-deploy
+```
 
-       location / {
-           proxy_pass http://127.0.0.1:8501;
-           proxy_set_header Host $host;
-           proxy_set_header X-Real-IP $remote_addr;
-           proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
-           proxy_set_header X-Forwarded-Proto $scheme;
-           proxy_http_version 1.1;
-           
-           # Suporte a WebSockets (Necessário para o Streamlit)
-           proxy_set_header Upgrade $http_upgrade;
-           proxy_set_header Connection "upgrade";
-       }
-   }
-   ```
+Cole o conteúdo HTTPS:
+```nginx
+server {
+    listen 80;
+    server_name _;
+    return 301 https://$host$request_uri;
+}
 
-3. **Ative o Proxy:**
-   ```bash
-   sudo ln -s /etc/nginx/sites-available/orbis-deploy /etc/nginx/sites-enabled/
-   sudo nginx -t
-   sudo systemctl restart nginx
-   ```
+server {
+    listen 443 ssl;
+    server_name _;
+
+    ssl_certificate /etc/ssl/certs/orbis-deploy.crt;
+    ssl_certificate_key /etc/ssl/private/orbis-deploy.key;
+
+    ssl_protocols TLSv1.2 TLSv1.3;
+    ssl_ciphers HIGH:!aNULL:!MD5;
+
+    location / {
+        proxy_pass http://127.0.0.1:8501;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        
+        # Suporte a WebSockets (Obrigatório para o Streamlit)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+---
+
+### Opção B: Usar Apenas HTTP (Sem HTTPS / Sem Certificado)
+
+Caso deseje rodar em HTTP direto (porta 80):
+
+```bash
+sudo rm -f /etc/nginx/sites-enabled/default
+sudo nano /etc/nginx/sites-available/orbis-deploy
+```
+
+Cole o conteúdo HTTP:
+```nginx
+server {
+    listen 80;
+    server_name _;
+
+    location / {
+        proxy_pass http://127.0.0.1:8501;
+        proxy_set_header Host $host;
+        proxy_set_header X-Real-IP $remote_addr;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_http_version 1.1;
+        
+        # Suporte a WebSockets (Obrigatório para o Streamlit)
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+    }
+}
+```
+
+---
+
+### Ativar e Reiniciar o Nginx (Válido para ambas as opções):
+
+```bash
+sudo ln -sf /etc/nginx/sites-available/orbis-deploy /etc/nginx/sites-enabled/
+sudo nginx -t
+sudo systemctl restart nginx
+```
 
 ---
 
